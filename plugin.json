@@ -1,0 +1,48 @@
+{
+  "$schema": "https://github.com/gregiteen/total-recall/blob/main/metadata.plugin.schema.json",
+  "id": "project-manager",
+  "name": "Project Manager",
+  "version": "0.1.0",
+  "description": "Manage project status, reviewed repairs, and project-management skills across registered repositories.",
+  "license": "MIT",
+  "auth": {
+    "plugin": "auth",
+    "methods": [
+      "passkey",
+      "google-oauth2"
+    ],
+    "session_verification": true
+  },
+  "scaffold": true,
+  "gate": {
+    "tasks": [],
+    "owned_commands": []
+  },
+  "use_cases": [
+    "project-management",
+    "lesson-review"
+  ],
+  "cli": {
+    "command": "project-manager",
+    "handler": "./cli.mjs",
+    "subcommands": [
+      {
+        "name": "status",
+        "description": "Show which Project Manager subcommands are implemented",
+        "effect": "read",
+        "output": "json"
+      }
+    ]
+  },
+  "status": {
+    "command": "status",
+    "refresh_seconds": 60
+  },
+  "skills": [
+    {
+      "id": "project-manager",
+      "path": "./skills/project-manager/SKILL.md",
+      "description": "Manage project status, reviewed repairs, and project-management skills across registered repositories."
+    }
+  ]
+}
