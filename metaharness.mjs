@@ -11,6 +11,10 @@ function parseReply(reply) {
   throw new Error((reply.stderr || 'Metaharness returned no structured result').trim());
 }
 
+function waitingOnOperator(progress) {
+  return Object.values(progress.waiting ?? {}).flat().some(value => value && typeof value === 'object');
+}
+
 export function metaharnessClient(projectRoot = process.cwd()) {
   const jobs = () => loadPluginModule('meta-harness', 'background-dispatch', { projectRoot, activeRequired: true });
   async function command(subcommand, args, cwd) {
@@ -46,13 +50,30 @@ export function metaharnessClient(projectRoot = process.cwd()) {
         if (session?.status === 'stalled') return { state: 'waiting', reason: 'Metaharness reports a stalled job.' };
         if (session) {
           const progress = await command('watch', [id, '--tail', '1'], projectRoot);
-          const waiting = Object.values(progress.waiting ?? {}).flat().some(value => value && typeof value === 'object');
-          return waiting ? { state: 'waiting', reason: 'Metaharness is waiting for operator input.' } : { state: 'running' };
+          return waitingOnOperator(progress) ? { state: 'waiting', reason: 'Metaharness is waiting for operator input.' } : { state: 'running' };
         }
         job = exactJob(id);
       }
       const result = job?.result;
       if (!result) return { state: 'failed', reason: 'Metaharness stopped without a terminal result.' };
+      if (job.record.operation === 'orchestrate' && result.queued) {
+        // The original process log remains historical after a durable retry under this parent ID.
+        const progress = await command('watch', [id, '--tail', '1'], projectRoot).catch(() => null);
+        const parent = progress?.orchestration;
+        if (parent?.id === id && parent.status === 'completed') return { state: 'finished' };
+        if (parent?.id === id && parent.status === 'running') {
+          return waitingOnOperator(progress) ? { state: 'waiting', reason: 'Metaharness is waiting for operator input.' } : { state: 'running' };
+        }
+        if (parent?.id === id && parent.status === 'waiting') {
+          return { state: 'needs-attention', reason: parent.lastError || 'Metaharness is waiting for recovery.' };
+        }
+        if (parent?.id === id && parent.status === 'cancelled') {
+          return { state: 'needs-attention', reason: 'Metaharness cancelled the parent.' };
+        }
+        if (parent?.id === id && parent.status === 'failed') {
+          return { state: 'failed', reason: parent.lastError || 'Metaharness could not complete the parent.' };
+        }
+      }
       if (result.queued || result.needsLanding || result.cancelled) {
         return { state: 'needs-attention', reason: result.error || 'Metaharness is waiting for capacity, landing, or operator follow-up.' };
       }
