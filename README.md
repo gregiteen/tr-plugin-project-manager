@@ -7,14 +7,15 @@ Project Manager reads project docs across registered repositories and keeps disp
 ```sh
 total-recall project-manager status --json
 total-recall project-manager plan
+total-recall project-manager verify --repo <registered-repo> --project <project-folder>
 total-recall project-manager run --execute
 ```
 
-Use `--repo` and `--project` to narrow the scope. Add `--once` for one reconciliation pass. Restarting the command resumes from the saved Metaharness job IDs. Outstanding blockers produce a nonzero foreground exit. The status command includes each blocker.
+Use `--repo` and `--project` to narrow the scope. `verify` inspects one selected project's recorded terminal Metaharness job without dispatching work. It stores a receipt through native SSSS state and fails closed when the job or current suite/code state cannot be confirmed. Add `--once` for one reconciliation pass. Restarting the command resumes from saved Metaharness job IDs and revalidates their receipts. Outstanding blockers produce a nonzero foreground exit. The status command includes each blocker.
 
 For unattended work, select the node that has the registered checkouts and runs the Total Recall daemon. Place the plugin task there with `total-recall automations place project-manager --node <node> --task reconcile`, and invoke `run --execute --background` on that node. The background campaign saves its scope before dispatch. `stop` disarms future reconciliation and leaves in-flight jobs under Metaharness control.
 
-Project Manager honors paused work and keeps archived work closed. When a project is filed as completed and its verification evidence is incomplete, the status view flags it for review. New completion requires the full five-file suite, a completed audit, checked tasks including verification, and a recorded verification result in the completed folder.
+Project Manager honors paused work and keeps archived work closed. When a project is filed as completed and its verification receipt is missing or stale, the status view blocks completion. New completion requires the full five-file suite, a completed audit, checked tasks including verification, and a fresh receipt for the current checkout.
 
 ## Sharing
 

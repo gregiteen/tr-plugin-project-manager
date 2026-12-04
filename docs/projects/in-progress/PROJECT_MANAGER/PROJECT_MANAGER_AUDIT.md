@@ -1,7 +1,7 @@
 # Project Manager audit
 
 **Audit Status**: Complete
-**Audited commit**: 268e9109162266d4064c14c9ab455d16acfa6cbe
+**Audited commit**: 2584b31
 
 ## Scope and method
 
@@ -72,3 +72,21 @@ The operator specified an autonomous portfolio coordinator. The scaffold CLI ret
 ## Decisions
 
 Keep the pins as found. Validate the exact local changes and publish eligible source to GitHub only.
+
+## Durable Repository Verification Gate — audit (2026-12-04)
+
+The operator reopened Project Manager for a scoped verification capability after the prior portfolio work. This work is limited to one repository's selected project suite and must not start portfolio coordination.
+
+| ID | Finding | Required outcome |
+| --- | --- | --- |
+| A-007 | `readSuite` derives a project revision from the five documents and task states, but does not fingerprint checkout or code contents. | Bind verification evidence to the repository identity, suite inputs, and actual checkout state. |
+| A-008 | `metaharness.mjs` exposes `start`, `find`, and `inspect`, but terminal results do not carry durable verification receipts. | Use the existing client and persist per-repository terminal evidence through the native SSSS state store. |
+| A-009 | Coordinator state is persisted through `PluginStateStore`, but restart reconciliation does not validate a receipt against current source state. | Reconcile persisted jobs after restart and fail closed on missing, stale, partial, or mismatched receipts. |
+| A-010 | The completed project suite predates this explicit operator request. | Reopen this owner project and keep its tracker open until the gate and its verification are complete. |
+| A-011 | `trackerEvidence` requires at least five pipe-separated fields, but the owner tracker uses a valid four-column `Timestamp / Agent / Action / Result and evidence` table. | Accept the documented four-column table and test that its result field is recognized. |
+
+The installed SSSS `PluginStateStore` provides validated, atomic, idempotent state and append operations. Its contract requires canonical mutations through the native store; direct file writes are not an acceptable receipt path. Both the current checkout context and the registered owner checkout context returned `ready:true`. The owner-path probe exited 0 after roughly 70 seconds, so the earlier timeout did not reproduce. Preflight was not rerun.
+
+## Scope and constraints
+
+Implement only the Durable Repository Verification Gate in Project Manager. Use the existing Metaharness client and native SSSS store. Keep operator holds in force: no push, publication, deployment, or Chat-authored commit. Do not pin a harness or model, start portfolio work, or change unrelated project documents. Metaharness owns any job-branch commit.

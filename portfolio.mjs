@@ -33,8 +33,8 @@ function trackerEvidence(markdown) {
     }
     if (actionLog) {
       const fields = line.split(/(?<!\\)\|/).slice(1, -1).map(field => field.trim());
-      if (fields.length >= 5 && /^\d{4}-\d{2}-\d{2}/.test(fields[0]) && fields[4]) {
-        const result = fields[3];
+      if (fields.length >= 4 && /^\d{4}-\d{2}-\d{2}/.test(fields[0]) && fields.at(-1)) {
+        const result = fields.slice(3).join(' ');
         evidence ||= /\b(pass(?:ed|ing)?|verif(?:ied|ication)|deployed|shipped)\b/i.test(result)
           && !/\b(failed|unverified|pending|not verified)\b/i.test(result);
       }

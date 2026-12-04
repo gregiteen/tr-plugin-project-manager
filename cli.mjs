@@ -5,6 +5,7 @@ import { hostCore } from './host.mjs';
 import { discoverPortfolio } from './portfolio.mjs';
 import { initialState, portfolioReport, runPortfolio } from './coordinator.mjs';
 import { metaharnessClient } from './metaharness.mjs';
+import { createVerificationReceipt, validateVerificationReceipt } from './verification.mjs';
 
 const [{ globalBrainDirFor, readBrainToggles, readRegisteredProjects }, { PluginStateStore }] =
   await Promise.all([hostCore('brain-registry'), hostCore('plugin-state-store')]);
@@ -13,6 +14,7 @@ const scope = { repo: { type: 'string' }, project: { type: 'string' }, json: { t
 const commands = {
   status: scope,
   plan: scope,
+  verify: scope,
   run: { ...scope, execute: { type: 'boolean' }, once: { type: 'boolean' }, background: { type: 'boolean' }, 'retry-blocked': { type: 'boolean' } },
   reconcile: { json: { type: 'boolean' } },
   stop: { json: { type: 'boolean' } },
@@ -55,15 +57,52 @@ export async function run(argv = []) {
   const json = args.includes('--json');
   try {
     if (args.includes('--help') || subcommand === 'help' || subcommand === '--help') {
-      console.log('Usage: total-recall project-manager <status|plan|run|reconcile|stop> [--json]\nRun: add --execute to dispatch Metaharness; use --once for one pass or --background for selected-node reconciliation.');
+      console.log('Usage: total-recall project-manager <status|plan|verify|run|reconcile|stop> [--json]\nVerify one selected project against its latest terminal Metaharness job without dispatching work. Run: add --execute to dispatch Metaharness; use --once for one pass or --background for selected-node reconciliation.');
       return;
     }
     if (!Object.hasOwn(commands, subcommand)) throw new Error(`Unknown Project Manager command ${subcommand}`);
     const { values } = parseArgs({ args, options: commands[subcommand] });
     if ((values.once || values.background || values['retry-blocked']) && !values.execute) throw new Error('Pass --execute to change orchestration state');
     if (values.background) await requireLocalTaskPlacement();
-    const store = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'portfolio'), 'project-manager');
+    const stateRoot = path.join(globalBrainDirFor(), 'config', 'project-manager');
+    const store = new PluginStateStore(path.join(stateRoot, 'portfolio'), 'project-manager');
+    const receiptStore = new PluginStateStore(path.join(stateRoot, 'verification', 'receipts'), 'project-manager');
     const state = store.read(initialState());
+    if (subcommand === 'verify') {
+      if (!values.repo || !values.project) throw new Error('Use verify --repo <registered-repository> --project <project-folder>.');
+      const repositories = discoverPortfolio(registered(), { repo: values.repo, project: values.project });
+      const matches = repositories.flatMap(repository => repository.projects.map(project => ({ repository, project })));
+      if (matches.length !== 1) throw new Error(`Expected one selected project suite; found ${matches.length}.`);
+      const { repository, project } = matches[0];
+      const job = state.jobs.findLast(item => item.project === project.id && item.id);
+      if (!job) throw new Error('No recorded Metaharness job is available for this project. The verifier will not infer success from documents alone.');
+      const metaharness = metaharnessClient();
+      const observed = await metaharness.inspect(job.id);
+      if (['running', 'waiting'].includes(observed.state)) {
+        console.log(JSON.stringify({ ok: false, state: observed.state, job: job.id, reason: observed.reason ?? 'Metaharness job is not terminal.' }));
+        process.exitCode = 2;
+        return;
+      }
+      const receipt = createVerificationReceipt({ repository, project, jobId: job.id, observed });
+      receiptStore.append(receipt, { idempotencyKey: receipt.id });
+      const persisted = receiptStore.read([]).find(item => item?.id === receipt.id) ?? receipt;
+      job.state = observed.state;
+      job.terminalState = observed.terminalState ?? observed.state;
+      job.terminalAt = new Date().toISOString();
+      if (observed.branch) job.branch = observed.branch;
+      if (observed.commit) job.commit = observed.commit;
+      job.verificationReceiptId = receipt.id;
+      const validation = validateVerificationReceipt(persisted, repository, project);
+      job.verificationFresh = persisted.fingerprintsCaptured === true;
+      job.verificationPassed = validation.valid;
+      if (!validation.valid) job.reason = validation.reason;
+      else delete job.reason;
+      store.write(state);
+      console.log(JSON.stringify({ ok: validation.valid, repository: repository.path, project: project.name,
+        job: job.id, terminalState: job.terminalState, receipt: receipt.id, verification: validation }));
+      if (!validation.valid) process.exitCode = 2;
+      return;
+    }
     if (subcommand === 'stop') {
       const current = portfolioReport([], state);
       if (current.coordinator?.alive) throw new Error('Project Manager is reconciling now. Retry after the current pass.');
@@ -77,7 +116,7 @@ export async function run(argv = []) {
     }
     const selected = subcommand === 'reconcile' ? state.campaign.scope : { repo: values.repo, project: values.project };
     const discover = () => discoverPortfolio(registered(), selected);
-    let result = portfolioReport(discover(), state);
+    let result = portfolioReport(discover(), state, { receipts: receiptStore.read([]) });
     if (subcommand === 'reconcile' && result.coordinator?.alive) {
       console.log(json ? JSON.stringify({ ok: true, busy: true }) : 'Project Manager is already reconciling.');
       return;
@@ -88,7 +127,7 @@ export async function run(argv = []) {
       process.once('SIGTERM', stop);
       process.once('SIGINT', stop);
       try {
-        result = await runPortfolio({ discover, store, metaharness: metaharnessClient(),
+        result = await runPortfolio({ discover, store, receiptStore, metaharness: metaharnessClient(),
           signal: controller.signal, singlePass: subcommand === 'reconcile' || values.once || values.background,
           retryBlocked: values['retry-blocked'],
           campaign: values.background ? { scope: selected, startedAt: new Date().toISOString() } : undefined,

@@ -40,7 +40,7 @@ export function metaharnessClient(projectRoot = process.cwd()) {
     async inspect(id) {
       const { exactJob, activeSessions } = await jobs();
       let job = exactJob(id);
-      if (!job) return { state: 'needs-attention', reason: 'The Metaharness job record is missing.' };
+      if (!job) return { jobId: id, repository: null, state: 'needs-attention', terminalState: 'missing-record', reason: 'The Metaharness job record is missing.' };
       if (!job.result) {
         const session = activeSessions({ recentLimit: 0 }).sessions.find(candidate => candidate.job === id);
         if (session?.status === 'stalled') return { state: 'waiting', reason: 'Metaharness reports a stalled job.' };
@@ -52,13 +52,19 @@ export function metaharnessClient(projectRoot = process.cwd()) {
         job = exactJob(id);
       }
       const result = job?.result;
-      if (!result) return { state: 'failed', reason: 'Metaharness stopped without a terminal result.' };
+      const identity = { jobId: id, repository: job?.record?.repo ?? null, branch: null, commit: null };
+      if (!result) return { ...identity, state: 'failed', terminalState: 'missing-result', reason: 'Metaharness stopped without a terminal result.' };
+      const attempt = Array.isArray(result.attempts) ? result.attempts.at(-1) : null;
+      identity.branch = result.branch || attempt?.branch || null;
+      identity.commit = result.commit || attempt?.commit || null;
       if (result.queued || result.needsLanding || result.cancelled) {
-        return { state: 'needs-attention', reason: result.error || 'Metaharness is waiting for capacity, landing, or operator follow-up.' };
+        const terminalState = result.cancelled ? 'cancelled' : result.queued ? 'queued' : 'needs-landing';
+        return { ...identity, state: 'needs-attention', terminalState,
+          reason: result.error || 'Metaharness is waiting for capacity, landing, or operator follow-up.' };
       }
-      if (result.ok && result.executed === true) return { state: 'finished' };
+      if (result.ok && result.executed === true) return { ...identity, state: 'finished', terminalState: 'succeeded' };
       const reason = result.error || result.subtasks?.find(task => !task.ok)?.error || 'Metaharness did not produce a verified execution result.';
-      return { state: 'failed', reason };
+      return { ...identity, state: 'failed', terminalState: 'failed', reason };
     },
   };
 }
