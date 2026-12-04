@@ -22,9 +22,13 @@ export function projectBrief(repository, project) {
     documents,
     project.missing.length ? `Reconcile missing required docs in order using existing sources: ${project.missing.join(', ')}. Report when scope cannot be established.` : '',
     project.tasks.next ? `First recorded open task: ${JSON.stringify(project.tasks.next)}` : '',
-    'Complete the documented work you can verify. Run the configured verification and record actual commands, results, source identity and outstanding blockers in the tracker Action Log. Update checkboxes only after verification.',
+    'Run these three phases in order. Do not skip, merge or reorder them. Phase 3 may start only after phases 1 and 2 are complete.',
+    'Phase 1 — Analyze the code and docs. Read the owning source code the project touches (entry points, modules, tests and configuration) and every project document. Record in the AUDIT where docs and code disagree, missing or stale requirements, unverified claims and gaps. Change no source code in this phase.',
+    'Phase 2 — Improve the docs. Update the AUDIT, PRD, ARCHITECTURE, DEVELOPMENT_PLAN and PROJECT_TRACKER so they match the code and the scoped work, and record the change in the tracker Action Log. Land this documentation change before any source change.',
+    'Phase 3 — Work. Implement only against the improved plan. Complete the documented work you can verify. Run the configured verification and record actual commands, results, source identity and outstanding blockers in the tracker Action Log. Update checkboxes only after verification.',
+    'If phase 1 or phase 2 cannot finish, stop and report the blocker. Do not start phase 3.',
     'Move the project to completed only when the full suite, audit, work and final verification are complete. Use the repository-approved review and landing path. Keep explicit operator holds and release approvals in force.',
-    'Return a concise result with landed evidence and remaining tasks or the specific blocker. Another Project Manager run will re-read the landed project docs.',
+    'Return a concise result with evidence for each phase (the audit findings, the documentation commit, then the landed work) and remaining tasks or the specific blocker. Another Project Manager run will re-read the landed project docs.',
   ].filter(Boolean).join('\n');
 }
 
