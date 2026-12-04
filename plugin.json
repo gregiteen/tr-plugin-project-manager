@@ -2,8 +2,8 @@
   "$schema": "https://github.com/gregiteen/total-recall/blob/main/metadata.plugin.schema.json",
   "id": "project-manager",
   "name": "Project Manager",
-  "version": "0.1.0",
-  "description": "Manage project status, reviewed repairs, and project-management skills across registered repositories.",
+  "version": "0.2.0",
+  "description": "Read registered repositories' project docs and coordinate Metaharness runs through verified completion.",
   "license": "MIT",
   "auth": {
     "plugin": "auth",
@@ -13,14 +13,12 @@
     ],
     "session_verification": true
   },
-  "scaffold": true,
   "gate": {
-    "tasks": [],
+    "tasks": ["Inspect documented project status across registered repositories", "Run Metaharness until documented projects are verified complete"],
     "owned_commands": []
   },
   "use_cases": [
-    "project-management",
-    "lesson-review"
+    "project-management"
   ],
   "cli": {
     "command": "project-manager",
@@ -28,9 +26,54 @@
     "subcommands": [
       {
         "name": "status",
-        "description": "Show which Project Manager subcommands are implemented",
+        "description": "Read project status and tracked Metaharness runs across registered repositories",
         "effect": "read",
-        "output": "json"
+        "output": "json",
+        "args": [
+          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
+          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" }
+        ]
+      },
+      {
+        "name": "plan",
+        "description": "Preview eligible project work and blockers",
+        "effect": "read",
+        "output": "json",
+        "args": [
+          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
+          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" }
+        ]
+      },
+      {
+        "name": "run",
+        "description": "Run Metaharness and reconcile project docs until the work is complete or blocked",
+        "effect": "write",
+        "output": "json",
+        "terminal_only": true,
+        "timeout_ms": 600000,
+        "cli_timeout_ms": 5400000,
+        "args": [
+          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
+          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
+          { "name": "execute", "flag": "--execute", "label": "Start real Metaharness work", "type": "boolean" },
+          { "name": "once", "flag": "--once", "label": "Run a single reconciliation pass", "type": "boolean" },
+          { "name": "background", "flag": "--background", "label": "Continue with the selected node's Project Manager task", "type": "boolean" },
+          { "name": "retryBlocked", "flag": "--retry-blocked", "label": "Retry recorded failures", "type": "boolean" }
+        ]
+      },
+      {
+        "name": "reconcile",
+        "description": "Advance the explicitly started background run on its owning node",
+        "effect": "write",
+        "output": "json",
+        "terminal_only": true
+      },
+      {
+        "name": "stop",
+        "description": "Stop scheduling new work for the background run",
+        "effect": "write",
+        "output": "json",
+        "terminal_only": true
       }
     ]
   },
@@ -38,11 +81,40 @@
     "command": "status",
     "refresh_seconds": 60
   },
+  "tasks": [
+    {
+      "id": "portfolio-reconciliation",
+      "intent": "Advance an explicitly started Project Manager run",
+      "schedule": "* * * * *",
+      "command": "reconcile",
+      "placement": "selected-node"
+    }
+  ],
+  "reuse": {
+    "commands": ["total-recall meta-harness orchestrate", "total-recall meta-harness watch"],
+    "owned": "Discovers registered project suites and reconciles Metaharness execution with verified project completion."
+  },
+  "branding": {
+    "name": "Project Manager",
+    "color": "#124347",
+    "accent": "#95d5cb",
+    "font": "ibm-plex",
+    "density": "comfortable",
+    "radius": "sm",
+    "header": "ledger-rule"
+  },
+  "ui": {
+    "home": "portfolio",
+    "design_tokens": "DESIGN.md",
+    "elements": [
+      { "id": "portfolio", "kind": "panel", "tag": "tr-project-manager-home", "module": "ui/home.js", "description": "Registered project progress and Metaharness run status" }
+    ]
+  },
   "skills": [
     {
       "id": "project-manager",
       "path": "./skills/project-manager/SKILL.md",
-      "description": "Manage project status, reviewed repairs, and project-management skills across registered repositories."
+      "description": "Read project docs and coordinate Metaharness through verified completion across registered repositories."
     }
   ]
 }

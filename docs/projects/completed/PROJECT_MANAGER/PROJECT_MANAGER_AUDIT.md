@@ -59,6 +59,16 @@ Dependency maintenance supports further development. The plugin remains a scaffo
 
 The Git delivery covers scaffold maintenance and this tracker. The Store release requires implemented project workflows.
 
+## Orchestration audit
+
+The operator specified an autonomous portfolio coordinator. The scaffold CLI returned an empty capability list. The existing project-management skill and Total Recall registry establish the five-document workflow and registered repository scope. Metaharness owns execution, model selection, recovery, and job evidence. Project Manager reconciles project documents with those jobs until completion.
+
+| ID | Finding | Required outcome |
+| --- | --- | --- |
+| A-004 | The scaffold cannot discover unfinished work across registered repositories. | Read project suites, pending and in-progress tasks, and verification evidence. |
+| A-005 | The scaffold cannot start, follow, or recover orchestration jobs. | Start Metaharness runs, persist the association, and select the next unfinished work after reconciliation. |
+| A-006 | The scaffold has no way to show progress or blockers. | Publish live portfolio and orchestration status through the CLI and native Home. |
+
 ## Decisions
 
 Keep the pins as found. Validate the exact local changes and publish eligible source to GitHub only.
