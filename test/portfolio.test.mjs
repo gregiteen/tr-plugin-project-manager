@@ -72,24 +72,28 @@ test('resumes an existing job and keeps dispatching through partial and cross-re
   const statePath = path.join(data.root, 'state', 'portfolio');
   const store = new PluginStateStore(statePath, 'project-manager');
   const starts = [];
+  const runs = new Map();
   const options = { discover: data.discover, store, metaharness: {
     async start(repo, brief) {
       assert.match(brief, /PROJECT_TRACKER\.md/);
       starts.push(repo.name);
-      return `job-${starts.length}`;
+      const id = `job-${starts.length}`;
+      runs.set(id, `${repo.name}-${starts.filter(name => name === repo.name).length}`);
+      return id;
     },
     async inspect(id) {
-      if (id === 'job-1') writeFileSync(path.join(a, 'FIRST_PROJECT_TRACKER.md'), '- [x] Initial work\n- [ ] Follow-up');
-      if (id === 'job-2') data.complete(a);
-      if (id === 'job-3') data.complete(b);
+      const run = runs.get(id);
+      if (run === 'alpha-1') writeFileSync(path.join(a, 'FIRST_PROJECT_TRACKER.md'), '- [x] Initial work\n- [ ] Follow-up');
+      if (run === 'alpha-2') data.complete(a);
+      if (run === 'beta-1') data.complete(b);
       return { state: 'finished' };
     },
   } };
   await runPortfolio({ ...options, singlePass: true });
-  assert.deepEqual(starts, ['alpha']);
+  assert.deepEqual(starts, ['alpha', 'beta'], 'every eligible repository starts in one pass');
   assert.equal(store.read().jobs[0].id, 'job-1');
   const result = await runPortfolio({ ...options, store: new PluginStateStore(statePath, 'project-manager') });
-  assert.deepEqual(starts, ['alpha', 'alpha', 'beta']);
+  assert.deepEqual(starts, ['alpha', 'beta', 'alpha']);
   assert.equal(result.complete, true);
   assert.equal(result.totals.complete, 2);
 });
@@ -112,6 +116,52 @@ test('holds duplicate dispatch while an approval is pending and advances other r
   assert.equal(result.complete, false);
   assert.equal(result.totals.complete, 1);
   assert.equal(result.repositories[0].projects[0].reason, 'Approval required');
+});
+
+test('consolidates a multi-project repository into one master, then works the master directly', async (t) => {
+  const data = fixture(t);
+  const first = data.create('alpha', 'FIRST');
+  const second = data.create('alpha', 'SECOND', 'backlog');
+  data.create('beta', 'SOLO');
+  const store = stateStore();
+  const briefs = [];
+  const runs = new Map();
+  const result = await runPortfolio({ discover: data.discover, store, metaharness: {
+    async start(repo, brief) {
+      briefs.push({ repo: repo.name, brief });
+      const id = `job-${briefs.length}`;
+      runs.set(id, { repo: repo.name, brief });
+      return id;
+    },
+    async inspect(id) {
+      const { repo, brief } = runs.get(id);
+      if (brief.includes('consolidation assignment')) {
+        // The consolidation archives both sources and leaves one open master.
+        for (const source of [first, second]) {
+          const target = path.resolve(source, '../../archived', path.basename(source));
+          mkdirSync(path.dirname(target), { recursive: true });
+          renameSync(source, target);
+        }
+        data.create('alpha', 'ALPHA_MASTER');
+      } else if (repo === 'alpha') {
+        data.complete(path.join(data.root, 'alpha/docs/projects/in-progress/ALPHA_MASTER'));
+      } else {
+        data.complete(path.join(data.root, 'beta/docs/projects/in-progress/SOLO'));
+      }
+      return { state: 'finished' };
+    },
+  } });
+  assert.deepEqual(briefs.map(item => item.repo), ['alpha', 'beta', 'alpha']);
+  const [consolidation, solo, master] = briefs.map(item => item.brief);
+  assert.match(consolidation, /consolidation assignment/);
+  assert.match(consolidation, /- FIRST \(lane in-progress/);
+  assert.match(consolidation, /- SECOND \(lane backlog/);
+  assert.match(consolidation, /one master project named ALPHA_MASTER/);
+  assert.match(solo, /Project Manager assignment for SOLO/);
+  assert.match(master, /Project Manager assignment for ALPHA_MASTER/);
+  assert.equal(store.read().jobs[0].kind, 'consolidate');
+  assert.deepEqual(store.read().jobs[0].sources, ['FIRST', 'SECOND']);
+  assert.equal(result.complete, true);
 });
 
 test('a successful agent exit without tracker evidence remains unresolved', async (t) => {

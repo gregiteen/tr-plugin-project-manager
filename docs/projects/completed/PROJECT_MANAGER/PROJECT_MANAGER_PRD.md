@@ -27,3 +27,7 @@ Provide an explicit Project Manager operation that runs the configured fast tier
 ## Docs-first assignments — 2026-12-04
 
 Every assignment runs three ordered phases: analyze the owning code and the project docs, improve the docs and land them, then work. A worker must not skip, merge or reorder them, and stops with a blocker if analysis or the docs update cannot finish. See `docs/projects/completed/PM_DOCS_FIRST`.
+
+## One master project per repository — 2026-12-04
+
+When a repository holds two or more open projects, Project Manager sends one documentation-only consolidation job. The job analyzes the code and every open project, writes one `<REPO>_MASTER` five-document project that maps every open task exactly once, and archives the originals to `docs/projects/archived/` with a pointer. Every eligible repository is dispatched in the same pass. See `docs/projects/completed/PM_REPO_MASTER`.
