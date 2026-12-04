@@ -6,7 +6,11 @@ export const initialState = () => ({ version: 1, owner: null, campaign: null, jo
 function alive(pid) {
   if (!Number.isInteger(pid) || pid < 1) return false;
   try { process.kill(pid, 0); return true; }
-  catch (error) { if (error.code === 'ESRCH') return false; throw error; }
+  catch (error) {
+    if (error.code === 'ESRCH') return false;
+    if (error.code === 'EPERM') return true;
+    throw error;
+  }
 }
 
 export function projectBrief(repository, project) {
@@ -24,21 +28,36 @@ export function projectBrief(repository, project) {
   ].filter(Boolean).join('\n');
 }
 
-const active = job => ['dispatching', 'running', 'waiting'].includes(job.state);
+// Older ledgers used failed/needs-attention for parents that could still resume.
+const active = job => !job.settledAt && job.state !== 'finished';
+const unchanged = id => id;
+const repositoryKey = projectKey => JSON.parse(projectKey)[0];
+const receiptReadConcurrency = 4;
+
+function belongsTo(record, key, identify) {
+  return record.claimKey === key || identify(record.project) === key;
+}
 
 export function portfolioReport(repositories, state, options = {}) {
+  const identify = options.identify ?? unchanged;
   const totals = { repositories: repositories.length, projects: 0, complete: 0, ready: 0, blocked: 0, running: 0 };
   const reports = repositories.map(repository => {
     if (repository.error) totals.blocked++;
     const projects = repository.projects.map(project => {
-      const job = state.jobs.findLast(item => item.project === project.id);
-      const blocker = state.blockers.find(item => item.project === project.id && item.revision === project.revision);
-      const current = project.state === 'ready' && job && active(job) ? 'running'
+      const key = identify(project.id);
+      const jobs = state.jobs.filter(item => belongsTo(item, key, identify));
+      const claims = jobs.filter(active);
+      const job = claims[0] ?? jobs.at(-1);
+      const blocker = state.blockers.find(item => belongsTo(item, key, identify) && item.revision === project.revision);
+      const current = claims.length ? 'running'
         : project.state === 'ready' && blocker ? 'blocked' : project.state;
+      const ambiguity = claims.length > 1 ? `${claims.length} unresolved attempts. First receipt: ${job.id ?? job.title ?? 'unknown'}.` : null;
       totals.projects++;
       totals[current]++;
-      return { ...project, state: current, job: job ? { id: job.id, state: job.state, reason: job.reason ?? null } : null,
-        reason: project.reason || blocker?.reason || (current === 'running' ? job?.reason : null) || null };
+      return { ...project, state: current, job: job ? { id: job.id, state: job.state, reason: job.reason ?? null,
+        ...(claims.length > 1 ? { ambiguous: true, activeParents: claims.map(claim => ({ id: claim.id, title: claim.title })) } : {}),
+      } : null,
+        reason: ambiguity || (current === 'running' ? job.reason : null) || project.reason || blocker?.reason || null };
     });
     return { ...repository, projects };
   });
@@ -52,107 +71,184 @@ function flatten(report) {
   return report.repositories.flatMap(repository => repository.projects.map(project => ({ repository, project })));
 }
 
-export async function runPortfolio({ discover, store, metaharness, wait = delay, pollMs = 5000, isAlive = alive,
-  signal, onEvent = () => {}, retryBlocked = false, singlePass = false, campaign }) {
-  const state = store.read(initialState());
-  if (state.owner && isAlive(state.owner.pid)) throw new Error(`Project Manager is already running as PID ${state.owner.pid}`);
-  if (campaign !== undefined) state.campaign = campaign;
-  state.owner = { pid: process.pid, startedAt: new Date().toISOString() };
-  if (retryBlocked) {
-    const selected = new Set(discover().flatMap(row => row.projects.map(project => project.id)));
-    state.blockers = state.blockers.filter(blocker => !selected.has(blocker.project));
-  }
-  const save = () => store.write(state);
-  save();
-  try {
-    while (!signal?.aborted) {
-      let report = portfolioReport(discover(), state, { isAlive });
-      const target = flatten(report);
-      // Jobs are global even when a new invocation selects a narrower repository scope.
-      let busy = false;
-      for (const running of state.jobs.filter(active)) {
-        const selected = target.find(item => item.project.id === running.project);
-        if (!running.id) {
-          const recovered = await metaharness.find(running.title);
-          if (recovered) {
-            running.id = recovered;
-            running.state = 'running';
-            delete running.reason;
-            save();
-          } else {
-            running.reason = running.reason
-              ? `${running.reason} No background job receipt was found.`
-              : 'Metaharness did not return a confirmed job ID. Verify the dispatch before retrying.';
-            running.state = 'failed';
-          }
-        }
-        if (running.id) {
-          const observed = await metaharness.inspect(running.id);
-          if (observed.state === 'running') {
-            if (running.state !== 'running') { running.state = 'running'; delete running.reason; save(); }
-            busy = true;
-            continue;
-          }
-          if (observed.state === 'waiting') {
-            if (running.state !== 'waiting' || running.reason !== observed.reason) {
-              running.state = 'waiting';
-              running.reason = observed.reason;
-              save();
-            }
-            continue;
-          }
-          running.state = observed.state;
-          running.reason = observed.reason;
-        }
-        const current = selected?.project;
-        if (current?.state !== 'complete' && running.state === 'failed' && !running.id) {
-          state.blockers.push({ project: running.project, revision: running.revision, reason: running.reason });
-        } else if (current?.state !== 'complete' && (!current || current.revision === running.revision)) {
-          const repeated = state.jobs.filter(job => job.project === running.project && job.revision === running.revision && !active(job)
-            && job.startedAt >= running.retryAfter).length;
-          if (repeated >= 3 || running.state === 'needs-attention') {
-            state.blockers.push({ project: running.project, revision: running.revision,
-              reason: running.reason ?? 'Metaharness finished three runs without verified tracker progress.' });
-          }
-        }
-        save();
-        onEvent({ project: running.name, job: running.id, state: running.state, reason: running.reason });
-      }
-      if (signal?.aborted) break;
-      if (busy || state.jobs.some(job => job.state === 'dispatching')) {
-        if (singlePass) break;
-        await wait(pollMs, undefined, { signal });
-        continue;
-      }
-      report = portfolioReport(discover(), state, { isAlive });
-      const waitingRepos = new Set(state.jobs.filter(active).map(job => job.repo));
-      const eligible = flatten(report).filter(({ project, repository }) => project.state === 'ready' && !waitingRepos.has(repository.path));
-      const next = eligible.find(({ project }) => project.lane === 'in-progress') ?? eligible[0];
-      if (!next) {
-        if (report.complete) state.campaign = null;
-        break;
-      }
-      const attempt = { project: next.project.id, repo: next.repository.path, name: next.project.name, revision: next.project.revision, id: null,
-        retryAfter: retryBlocked ? state.owner.startedAt : '',
-        title: `Project Manager ${randomUUID()}`, state: 'dispatching', startedAt: new Date().toISOString() };
-      state.jobs.push(attempt);
-      save();
-      try {
-        attempt.id = await metaharness.start(next.repository, projectBrief(next.repository, next.project), attempt.title);
-        attempt.state = 'running';
-      } catch (error) {
-        attempt.reason = error.message;
-        // Reconcile the reserved title before another start. The transport can fail after creation.
-      }
-      save();
-      onEvent({ project: next.project.name, job: attempt.id, state: attempt.state, reason: attempt.reason });
-      if (singlePass) break;
+function attemptRepositoryKeys(attempt, identify) {
+  const keys = [repositoryKey(identify(attempt.project))];
+  if (attempt.claimKey) keys.push(repositoryKey(attempt.claimKey));
+  return keys;
+}
+
+function claimedRepositories(jobs, identify) {
+  return new Set(jobs.flatMap(job => attemptRepositoryKeys(job, identify)));
+}
+
+function attemptsInScope(jobs, repositories, scope, identify) {
+  const pending = jobs.filter(active);
+  if (!scope?.repo && !scope?.project) return pending;
+  const selected = new Set(repositories.filter(repository => scope.repo || repository.projects.length)
+    .map(repository => repositoryKey(identify(JSON.stringify([repository.path, ''])))));
+  return pending.filter(attempt => attemptRepositoryKeys(attempt, identify).some(key => selected.has(key)));
+}
+
+export function eligibleProjects(report, state, identify = unchanged) {
+  const held = claimedRepositories(state.jobs.filter(active), identify);
+  return flatten(report).filter(({ project }) => project.state === 'ready' && !held.has(repositoryKey(identify(project.id))));
+}
+
+function changeIdleState(store, isAlive, change) {
+  for (;;) {
+    const state = store.read(initialState());
+    if (state.owner && isAlive(state.owner.pid)) return { state, busy: true };
+    if (!change(state)) return { state };
+    try { store.write(state); return { state }; }
+    catch (error) {
+      // The native store compares the read version under its mutation guard.
+      if (!error.message.includes('Plugin state version conflict')) throw error;
     }
-  } catch (error) {
-    if (!signal?.aborted || error.name !== 'AbortError') throw error;
-  } finally {
-    state.owner = null;
-    save();
   }
-  return portfolioReport(discover(), state, { isAlive });
+}
+
+export function stopPortfolio(store, isAlive = alive) {
+  return changeIdleState(store, isAlive, state => {
+    if (!state.campaign) return false;
+    state.campaign = null;
+    return true;
+  });
+}
+
+async function observeAttempt(attempt, metaharness) {
+  try {
+    if (!attempt.id && attempt.title) {
+      const id = await metaharness.find(attempt.title);
+      if (id) attempt.id = id;
+    }
+    if (attempt.id) return await metaharness.inspect(attempt.id);
+    return { state: 'dispatching', reason: attempt.reason || 'The launch receipt is unresolved. Waiting for the original job ID.' };
+  } catch (error) {
+    return { state: attempt.id ? 'waiting' : 'dispatching', reason: `Cannot read the original Metaharness receipt: ${error.message}` };
+  }
+}
+
+function recordObservation(attempt, observed, state, targets, identify) {
+  attempt.state = observed.state;
+  attempt.reason = observed.reason ?? null;
+  if (!['finished', 'failed', 'cancelled'].includes(observed.state)) return;
+  attempt.settledAt = new Date().toISOString();
+  const key = attempt.claimKey ?? identify(attempt.project);
+  const current = targets.find(project => belongsTo(attempt, identify(project.id), identify));
+  if (current?.state === 'complete' || (current && current.revision !== attempt.revision)) return;
+  const matching = row => belongsTo(row, key, identify) && row.revision === attempt.revision;
+  const repeated = state.jobs.filter(job => matching(job) && !active(job) && job.startedAt >= (attempt.retryAfter ?? '')).length;
+  if ((repeated >= 3 || attempt.state === 'cancelled') && !state.blockers.some(matching)) {
+    state.blockers.push({ project: attempt.project, claimKey: key, revision: attempt.revision,
+      reason: attempt.reason ?? 'Metaharness finished three runs without verified tracker progress.' });
+  }
+}
+
+async function reconcileAttempts({ attempts, state, targets, identify, metaharness, signal, save, onEvent }) {
+  const changes = [];
+  // Independent read-only watches can overlap. Apply their outcomes in ledger order under the pass owner.
+  for (let offset = 0; offset < attempts.length && !signal?.aborted; offset += receiptReadConcurrency) {
+    const observations = await Promise.all(attempts.slice(offset, offset + receiptReadConcurrency).map(async attempt => {
+      const before = [attempt.id, attempt.state, attempt.reason];
+      return { attempt, before, outcome: await observeAttempt(attempt, metaharness) };
+    }));
+    for (const { attempt, before, outcome } of observations) {
+      recordObservation(attempt, outcome, state, targets, identify);
+      if (attempt.settledAt || before[0] !== attempt.id || before[1] !== attempt.state || before[2] !== attempt.reason) {
+        changes.push({ project: attempt.name, job: attempt.id, state: attempt.state, reason: attempt.reason });
+      }
+    }
+  }
+  if (changes.length) {
+    save();
+    for (const change of changes) onEvent(change);
+  }
+}
+
+export async function runPortfolio({ discover, store, metaharness, wait = delay, pollMs = 5000, isAlive = alive,
+  signal, onEvent = () => {}, retryBlocked = false, singlePass = false, campaign, reconcileCampaign = false,
+  scope, identify = unchanged, authorize = async () => {} }) {
+  const retryAfter = retryBlocked ? new Date().toISOString() : '';
+  let selected = scope;
+  const report = state => portfolioReport(discover(selected), state, { isAlive, identify });
+  do {
+    if (reconcileCampaign && !store.read(initialState()).campaign) return { idle: true };
+    await authorize();
+    const owner = { pid: process.pid, startedAt: new Date().toISOString(), token: randomUUID() };
+    const admission = changeIdleState(store, isAlive, state => {
+      if (reconcileCampaign && !state.campaign) return false;
+      state.owner = owner;
+      return true;
+    });
+    let { state } = admission;
+    if (reconcileCampaign) selected = state.campaign?.scope;
+    if (admission.busy) return { ...report(state), busy: true };
+    if (state.owner?.token !== owner.token) return { idle: true };
+
+    let started = false;
+    let poll = false;
+    const save = () => store.write(state);
+    try {
+      if (!signal?.aborted) {
+        const repositories = discover(selected);
+        const targets = repositories.flatMap(repository => repository.projects);
+        if (campaign) {
+          state.campaign = campaign;
+          save();
+        }
+        if (retryBlocked) {
+          const keys = new Set(targets.map(project => identify(project.id)));
+          state.blockers = state.blockers.filter(blocker => !keys.has(blocker.claimKey) && !keys.has(identify(blocker.project)));
+          retryBlocked = false;
+          save();
+        }
+        const attempts = attemptsInScope(state.jobs, repositories, selected, identify);
+        await reconcileAttempts({ attempts, state, targets, identify, metaharness, signal, save, onEvent });
+      }
+      if (!signal?.aborted) {
+        const current = report(state);
+        const eligible = eligibleProjects(current, state, identify);
+        const next = eligible.find(({ project }) => project.lane === 'in-progress') ?? eligible[0];
+        if (next) {
+          const attempt = { project: next.project.id, claimKey: identify(next.project.id), repo: next.repository.path,
+            name: next.project.name, revision: next.project.revision, id: null, retryAfter,
+            title: `Project Manager ${randomUUID()}`, state: 'dispatching', startedAt: new Date().toISOString() };
+          const brief = projectBrief(next.repository, next.project);
+          await authorize();
+          if (!signal?.aborted) {
+            state.jobs.push(attempt);
+            save(); // No external submission until the canonical project claim is committed.
+            try {
+              attempt.id = await metaharness.start(next.repository, brief, attempt.title);
+              attempt.state = 'running';
+            } catch (error) {
+              attempt.reason = error.message;
+            }
+            save();
+            started = true;
+            onEvent({ project: attempt.name, job: attempt.id, state: attempt.state, reason: attempt.reason });
+          }
+        } else if ((campaign || reconcileCampaign) && current.complete) {
+          state.campaign = null;
+          save();
+        } else {
+          const running = claimedRepositories(state.jobs.filter(job => active(job) && job.state === 'running'), identify);
+          poll = flatten(current).some(({ project }) => running.has(repositoryKey(identify(project.id))));
+        }
+      }
+    } finally {
+      // Reload before releasing so a failed or ambiguous write cannot be committed by cleanup.
+      state = store.read(initialState());
+      if (state.owner?.token === owner.token) {
+        state.owner = null;
+        save();
+      }
+    }
+    if (singlePass || signal?.aborted || (!started && !poll)) return report(state);
+    if (!started) {
+      try { await wait(pollMs, undefined, { signal }); }
+      catch (error) { if (!signal?.aborted || error.name !== 'AbortError') throw error; }
+    }
+  } while (!signal?.aborted);
+  return report(store.read(initialState()));
 }

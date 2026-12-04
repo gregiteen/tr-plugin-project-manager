@@ -5,6 +5,35 @@ import path from 'node:path';
 const lanes = ['in-progress', 'planned', 'backlog', 'blocked', 'completed'];
 const documents = ['AUDIT', 'PRD', 'ARCHITECTURE', 'DEVELOPMENT_PLAN', 'PROJECT_TRACKER'];
 
+function resolvedCheckout(checkout) {
+  try { return realpathSync(checkout); }
+  catch (error) {
+    if (['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'ELOOP'].includes(error.code)) return path.resolve(checkout);
+    throw error;
+  }
+}
+
+export function projectIdentity(registrations) {
+  const aliases = new Map();
+  const identities = new Map();
+  for (const { path: checkout, project_id: id } of registrations) {
+    if (typeof checkout !== 'string' || !path.isAbsolute(checkout)) continue;
+    const root = resolvedCheckout(checkout);
+    aliases.set(checkout, root);
+    aliases.set(root, root);
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) continue;
+    const key = id.toLowerCase();
+    if (identities.has(root) && identities.get(root) !== key) throw new Error(`Conflicting registered project IDs for ${root}`);
+    identities.set(root, key);
+  }
+  return project => {
+    const [checkout, name] = JSON.parse(project);
+    const root = aliases.get(checkout) ?? resolvedCheckout(checkout);
+    aliases.set(checkout, root);
+    return JSON.stringify([identities.get(root) ?? root, name]);
+  };
+}
+
 function directoryEntries(directory) {
   const entry = lstatSync(directory, { throwIfNoEntry: false });
   if (!entry) return [];

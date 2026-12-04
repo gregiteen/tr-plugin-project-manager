@@ -2,8 +2,8 @@
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { hostCore } from './host.mjs';
-import { discoverPortfolio } from './portfolio.mjs';
-import { initialState, portfolioReport, runPortfolio } from './coordinator.mjs';
+import { discoverPortfolio, projectIdentity } from './portfolio.mjs';
+import { eligibleProjects, initialState, portfolioReport, runPortfolio, stopPortfolio } from './coordinator.mjs';
 import { metaharnessClient } from './metaharness.mjs';
 
 const [{ globalBrainDirFor, readBrainToggles, readRegisteredProjects }, { PluginStateStore }] =
@@ -41,13 +41,15 @@ function outputReport(result, detailed) {
 }
 
 async function requireLocalTaskPlacement() {
-  const [{ getPlugin }, { readPluginRecord }, { getMeshSelf }] =
-    await Promise.all([hostCore('plugin-loader'), hostCore('plugin-store'), hostCore('mesh')]);
+  const [{ getPlugin }, { readPluginRecord }, { loadPluginModule }] =
+    await Promise.all([hostCore('plugin-loader'), hostCore('plugin-store'), hostCore('plugin-runtime')]);
   const owner = getPlugin('project-manager', process.cwd());
-  const node = getMeshSelf()?.hostname;
-  if (!owner?.valid || !node || readPluginRecord(owner)?.task_nodes?.reconcile !== node) {
-    throw new Error('Place Project Manager reconciliation on this daemon node before starting a background run.');
-  }
+  const selected = owner?.valid ? readPluginRecord(owner)?.task_nodes?.reconcile : null;
+  if (!selected) throw new Error('Place Project Manager reconciliation on one daemon node before changing execution state.');
+  const mesh = await loadPluginModule('mesh', 'mesh');
+  if (typeof mesh.ensureMeshStatus === 'function') await mesh.ensureMeshStatus();
+  const self = mesh.getMeshSelf();
+  if (!self?.hostname || selected !== self.hostname) throw new Error(`Run Project Manager execution commands on ${selected}.`);
 }
 
 export async function run(argv = []) {
@@ -61,28 +63,21 @@ export async function run(argv = []) {
     if (!Object.hasOwn(commands, subcommand)) throw new Error(`Unknown Project Manager command ${subcommand}`);
     const { values } = parseArgs({ args, options: commands[subcommand] });
     if ((values.once || values.background || values['retry-blocked']) && !values.execute) throw new Error('Pass --execute to change orchestration state');
-    if (values.background) await requireLocalTaskPlacement();
     const store = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'portfolio'), 'project-manager');
-    const state = store.read(initialState());
     if (subcommand === 'stop') {
-      const current = portfolioReport([], state);
-      if (current.coordinator?.alive) throw new Error('Project Manager is reconciling now. Retry after the current pass.');
-      if (state.campaign) store.write({ ...state, campaign: null });
+      await requireLocalTaskPlacement();
+      if (stopPortfolio(store).busy) throw new Error('Project Manager is reconciling now. Retry after the current pass.');
       console.log(json ? JSON.stringify({ ok: true, campaign: null }) : 'Project Manager background reconciliation is stopped.');
       return;
     }
-    if (subcommand === 'reconcile' && !state.campaign) {
-      console.log(json ? JSON.stringify({ ok: true, campaign: null }) : 'No Project Manager background run is enabled.');
-      return;
-    }
-    const selected = subcommand === 'reconcile' ? state.campaign.scope : { repo: values.repo, project: values.project };
-    const discover = () => discoverPortfolio(registered(), selected);
-    let result = portfolioReport(discover(), state);
-    if (subcommand === 'reconcile' && result.coordinator?.alive) {
-      console.log(json ? JSON.stringify({ ok: true, busy: true }) : 'Project Manager is already reconciling.');
-      return;
-    }
-    if (subcommand === 'reconcile' || subcommand === 'run' && values.execute && !result.complete) {
+    const selected = { repo: values.repo, project: values.project };
+    let registrations;
+    let identity;
+    const registry = () => registrations ??= registered();
+    const identify = id => (identity ??= projectIdentity(registry()))(id);
+    const discover = scope => discoverPortfolio(registry(), scope);
+    let result;
+    if (subcommand === 'reconcile' || subcommand === 'run' && values.execute) {
       const controller = new AbortController();
       const stop = () => controller.abort();
       process.once('SIGTERM', stop);
@@ -90,6 +85,7 @@ export async function run(argv = []) {
       try {
         result = await runPortfolio({ discover, store, metaharness: metaharnessClient(),
           signal: controller.signal, singlePass: subcommand === 'reconcile' || values.once || values.background,
+          scope: selected, identify, authorize: requireLocalTaskPlacement, reconcileCampaign: subcommand === 'reconcile',
           retryBlocked: values['retry-blocked'],
           campaign: values.background ? { scope: selected, startedAt: new Date().toISOString() } : undefined,
           onEvent: event => { if (!json) console.error(`${event.project} ${event.state}${event.job ? ` · ${event.job}` : ''}`); },
@@ -98,12 +94,25 @@ export async function run(argv = []) {
         process.off('SIGTERM', stop);
         process.off('SIGINT', stop);
       }
+      if (result.idle) {
+        console.log(JSON.stringify({ ok: true, status: 'idle', campaign: null }));
+        return;
+      }
+      if (result.busy) {
+        console.log(json ? JSON.stringify({ ok: true, busy: true }) : 'Project Manager is already reconciling.');
+        if (subcommand === 'run') process.exitCode = 2;
+        return;
+      }
+    } else {
+      const state = store.read(initialState());
+      result = portfolioReport(discover(selected), state, { identify });
+      if (subcommand === 'plan' || subcommand === 'run') {
+        result.next = eligibleProjects(result, state, identify)
+          .map(({ project, repository }) => ({ repository: repository.name, project: project.name, next: project.tasks.next }));
+      }
     }
-    if (subcommand === 'plan' || subcommand === 'run' && !values.execute) {
-      result.next = result.repositories.flatMap(repo => repo.projects.filter(project => project.state === 'ready')
-        .map(project => ({ repository: repo.name, project: project.name, next: project.tasks.next })));
-    }
-    if (json) console.log(JSON.stringify(outputReport(result, Boolean(selected.repo || selected.project))));
+    const detailScope = subcommand === 'reconcile' ? result.campaign?.scope : selected;
+    if (json) console.log(JSON.stringify(outputReport(result, Boolean(detailScope?.repo || detailScope?.project))));
     else {
       console.log(summary(result));
       for (const repo of result.repositories) {

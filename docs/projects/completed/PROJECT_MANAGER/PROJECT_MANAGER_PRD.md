@@ -10,3 +10,11 @@
 - Run Metaharness until all applicable projects have verified completion. Re-read the docs after each run, continue partial work, and keep processing other projects when one is blocked.
 - Preserve job identities and execution evidence across restarts. Never interpret an acknowledged request or a successful agent exit as evidence that a project shipped.
 - Provide live progress, open work, job IDs, blockers, and a dry-run preview. Honor existing project scope and approval requirements.
+
+## December 4 incident requirements
+
+- Use the same selected coordinator for foreground execution, background campaigns and daemon reconciliation. At most one unresolved submission may own a canonical project, including across registry aliases, Kanban moves and tracker revisions.
+- Preserve the SSSS ledger, campaign, blockers and uncertain dispatch titles. Reconcile all outstanding original parent IDs before considering a replacement. Quota recovery, review, stalled or unreadable receipts, and a missing acknowledgement hold the claim. An authoritative terminal outcome releases it.
+- Preserve one active project per repository so shared release work stays serialized. Let projects in other repositories advance while a claim is held. Keep status and plan read-only, and prevent a retry or campaign stop from discarding an unresolved claim.
+- Verify the selected node from a cold CLI process with the installed Mesh owner's readiness contract. An unscheduled reconciliation without a campaign stays idle without changing state.
+- A scoped pass only refreshes parent receipts in the selected canonical repositories, including sibling projects that hold the repository. An unscoped pass covers the whole ledger.

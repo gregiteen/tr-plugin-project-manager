@@ -21,7 +21,6 @@ test('Project Manager follows the durable original parent after the historical a
     export function loadPluginModule() {
       return {
         exactJob: () => globalThis.projectManagerParentFixture.historical,
-        activeSessions: () => ({ sessions: [] }),
       };
     }
   `);
@@ -41,20 +40,26 @@ test('Project Manager follows the durable original parent after the historical a
   for (const [progress, answer] of [
     [{ orchestration: { id, status: 'running' } }, { state: 'running' }],
     [{ orchestration: { id, status: 'completed' } }, { state: 'finished' }],
-    [{ orchestration: { id, status: 'waiting', lastError: 'Current hold' } }, { state: 'needs-attention', reason: 'Current hold' }],
-    [{ orchestration: { id, status: 'cancelled', lastError: 'Historical refusal' } }, { state: 'needs-attention', reason: 'Metaharness cancelled the parent.' }],
+    [{ orchestration: { id, status: 'waiting', lastError: 'Current quota hold' } }, { state: 'waiting', reason: 'Current quota hold' }],
+    [{ orchestration: { id, status: 'waiting', needsReview: true } }, { state: 'waiting', reason: 'Metaharness is waiting for review.' }],
+    [{ orchestration: { id, status: 'cancelled', lastError: 'Historical refusal' } }, { state: 'cancelled', reason: 'Metaharness cancelled the parent.' }],
     [{ orchestration: { id, status: 'failed', lastError: 'Current failure' } }, { state: 'failed', reason: 'Current failure' }],
-    [{ orchestration: { id: 'other-parent', status: 'completed' } }, { state: 'needs-attention', reason: 'First attempt' }],
+    [{ orchestration: { id: 'other-parent', status: 'completed' } }, { state: 'waiting', reason: 'Metaharness did not confirm the exact parent receipt.' }],
   ]) {
-    fixture.progress = { ok: true, ...progress };
+    fixture.progress = { ok: true, job: { id, operation: 'orchestrate' }, ...progress };
     assert.deepEqual(await client.inspect(id), answer);
     assert.deepEqual(fixture.calls.at(-1), { subcommand: 'watch', args: [id, '--tail', '1', '--json'] });
   }
   fixture.progress = { ok: false, error: 'No recorded job events' };
-  assert.deepEqual(await client.inspect(id), { state: 'needs-attention', reason: 'First attempt' });
+  await assert.rejects(client.inspect(id), /No recorded job events/);
 
+  fixture.progress = { ok: true, job: { id, operation: 'orchestrate' }, status: { state: 'failed' } };
+  fixture.historical = { ...historical, result: null };
+  assert.deepEqual(await client.inspect(id), { state: 'waiting', reason: 'Metaharness has no confirmed terminal result for the original parent.' });
+  for (const flag of ['queued', 'recoverable', 'needsReview', 'needsLanding']) {
+    fixture.historical = { ...historical, result: { ok: false, [flag]: true, error: flag } };
+    assert.deepEqual(await client.inspect(id), { state: 'waiting', reason: flag });
+  }
   fixture.historical = { ...historical, result: { ok: true, executed: true } };
-  const before = fixture.calls.length;
   assert.deepEqual(await client.inspect(id), { state: 'finished' });
-  assert.equal(fixture.calls.length, before);
 });

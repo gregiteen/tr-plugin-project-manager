@@ -10,9 +10,13 @@ total-recall project-manager plan
 total-recall project-manager run --execute
 ```
 
-Use `--repo` and `--project` to narrow the scope. Add `--once` for one reconciliation pass. Restarting the command resumes from the saved Metaharness job IDs. Outstanding blockers produce a nonzero foreground exit. The status command includes each blocker.
+Use `--repo` and `--project` to narrow the scope. Add `--once` for one reconciliation pass. Restarting the command resumes from the saved Metaharness job IDs. Outstanding blockers produce a nonzero foreground exit. The status command includes each blocker. If several historical parents still hold a project, status shows the first outstanding receipt and lists the other active attempts in JSON.
 
-For unattended work, select the node that has the registered checkouts and runs the Total Recall daemon. Place the plugin task there with `total-recall automations place project-manager --node <node> --task reconcile`, and invoke `run --execute --background` on that node. The background campaign saves its scope before dispatch. `stop` disarms future reconciliation and leaves in-flight jobs under Metaharness control.
+Select the coordinator that has the registered checkouts and runs the Total Recall daemon. Place the plugin task there with `total-recall automations place project-manager --node <recorded-hostname> --task reconcile`. Run `run --execute`, `reconcile`, and `stop` on that node. Placement alone leaves the scheduler idle. To arm an unattended campaign, invoke `run --execute --background` on the coordinator. `stop` disarms future reconciliation and leaves in-flight jobs under Metaharness control.
+
+Each new submission first claims the project in the coordinator's SSSS portfolio ledger. An active project holds its repository across registered aliases. A scoped run checks receipts for those repositories, including sibling projects that hold a repository. Quota recovery, review, and an unresolved launch receipt keep that claim even after `stop` or `--retry-blocked`. Use the original job ID with `total-recall meta-harness watch <job-id> --json` to follow its outcome. When a launch has no confirmed job ID, the ledger retains its correlation title for later reconciliation.
+
+For rollout, retire other Project Manager writers and preserve the existing portfolio ledger and Metaharness parent receipts on the selected node. The atomic claim applies to commands sharing that coordinator's local SSSS document. Keep one placement across the mesh. Before transferring authority, stop the campaign, quiesce the old writer, and account for its outstanding parent receipts and launch marks on the destination.
 
 Project Manager honors paused work and keeps archived work closed. When a project is filed as completed and its verification evidence is incomplete, the status view flags it for review. New completion requires the full five-file suite, a completed audit, checked tasks including verification, and a recorded verification result in the completed folder.
 

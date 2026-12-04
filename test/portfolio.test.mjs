@@ -141,3 +141,22 @@ test('recovers a dispatch by the recorded title when the acknowledgement is lost
   assert.equal(result.complete, true);
   assert.equal(store.read().jobs[0].id, 'recovered');
 });
+
+test('a refused SSSS claim never submits or persists the uncommitted attempt during cleanup', async t => {
+  const data = fixture(t);
+  data.create('alpha', 'CARD');
+  const native = new PluginStateStore(path.join(data.root, 'state', 'portfolio'), 'project-manager');
+  const store = {
+    read: initial => native.read(initial),
+    write: state => {
+      if (state.jobs.length) throw new Error('Claim write refused');
+      native.write(state);
+    },
+  };
+  let starts = 0;
+  await assert.rejects(runPortfolio({ discover: data.discover, store, singlePass: true, metaharness: {
+    async start() { starts++; },
+  } }), /Claim write refused/);
+  assert.equal(starts, 0);
+  assert.deepEqual(native.read(), initialState());
+});

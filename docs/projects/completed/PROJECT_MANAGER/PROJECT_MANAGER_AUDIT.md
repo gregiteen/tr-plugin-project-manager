@@ -72,3 +72,16 @@ The operator specified an autonomous portfolio coordinator. The scaffold CLI ret
 ## Decisions
 
 Keep the pins as found. Validate the exact local changes and publish eligible source to GitHub only.
+
+## December 4 quota incident
+
+The Project Manager ledger recorded all six overlapping `HERMES_CARD` parents as failed with “Metaharness stopped without a terminal result.” The original IDs still returned exact, queued, recoverable parent records through read-only `meta-harness watch`. The latest failed row masked the earlier parents in Project Manager status. A detached PID receipt, a historical result, and the current outcome of a durable parent can arrive at different times.
+
+| ID | Finding | Required outcome |
+| --- | --- | --- |
+| A-007 | Foreground execution, daemon reconciliation and stop made decisions from separate reads of the owner and campaign. | Admit state-changing commands through one selected coordinator and use the native SSSS version comparison to reserve the pass and commit a project claim before submission. |
+| A-008 | A lost acknowledgement became a retryable failure when its first title lookup found nothing. | Retain the original claim and title across restart and retry flags until there is an authoritative outcome. |
+| A-009 | The adapter only consulted the current parent after a historical queued result. Previous code marked live and held parents as failed or needing attention. | Re-observe original IDs, including legacy rows, and keep quota, recoverable, review and uncertain outcomes active. |
+| A-010 | Node-local state and Metaharness receipts do not constitute a distributed lock. | Require the recorded reconciliation node for execution and document rollout and authority transfer. |
+| A-011 | Mesh 0.3.9 returns cached identity from `getMeshSelf`, including a null result on a cold process. The Core compatibility module does not export the readiness method. | Load the installed Mesh runtime, await `ensureMeshStatus` when present, then verify the exact selected hostname. Retain the synchronous getter path for older Mesh owners. |
+| A-012 | The live ledger grew to 187 unresolved attempts, with 14 associated with `HERMES_CARD`. Reconciliation previously refreshed the entire ledger even for a scoped call. | Refresh only the selected canonical repositories and their sibling projects. Keep the full lookup for an unscoped pass and the existing scheduler timeout. |
