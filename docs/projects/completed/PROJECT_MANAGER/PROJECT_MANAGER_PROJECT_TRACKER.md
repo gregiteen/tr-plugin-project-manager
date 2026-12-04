@@ -56,3 +56,5 @@
 
 | 2026-12-04T13:30Z | Codex | Audited direct verification coordination | Scoped the focused verification capability | The prior command set supported read-only planning or orchestrated execution. |
 | 2026-12-04T13:35Z | Codex | Ran the new native verify command on the selected Mac mini for Metaharness, then System Monitor | Both joined fast gates passed with exit 0 | Code Quality receipts 12ccf9d5-50cf-4da2-bba2-0de0781d6cca and 50fbdcde-88ca-4792-9c22-072856be5c90. Four targeted Project Manager tests passed. No orchestration was started. |
+
+| 2026-12-04T13:43Z | Codex | Used the installed verify command on three clean registered checkouts | The Mac mini passed the Metaharness, System Monitor and Project Manager fast gates sequentially with exit 0. | Code Quality receipts `d1153a3d-32eb-4298-bab4-38c5393c2752`, `7790f7db-584e-4e87-b06f-7e2da0faf223` and `355b9b81-0b82-44aa-bcd1-e244c774a56e`. The new Project Manager command ran from `7bf64472219c4a09f10fe7e0f3d996be385fe670`. |
