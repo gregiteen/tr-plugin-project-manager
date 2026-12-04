@@ -1,0 +1,64 @@
+# Project Manager audit
+
+**Audit Status**: Complete
+**Audited commit**: 268e9109162266d4064c14c9ab455d16acfa6cbe
+
+## Scope and method
+
+Review existing Mac mini work for private Git publication and assess release eligibility.
+
+## Inventory
+
+The checkout has one scaffold commit, two modified tracked files, a new dependency lockfile, and generated `.agent/` state. No linked worktrees or stashes were listed.
+
+## Runtime surface
+
+The installed CLI exposes `status`. Its response identifies the plugin as a scaffold with zero implemented project operations.
+
+## Data and state
+
+The package manifest and npm lockfile define dependencies. The `.agent/` tree contains locally installed skills and runtime state.
+
+## Integrations
+
+The plugin uses the SSSS CLI and Total Recall developer tooling. The existing origin points to the operator's GitHub account.
+
+## Security and privacy
+
+Keep the source remote private. Keep generated local state and credentials outside Git.
+
+## Standing-rule conflicts
+
+The release checker reports missing owner UI and design. The installed manifest and source both report 0.1.0.
+
+## Quality baseline
+
+The full gate initially refused to start because PID 6266 held the live global lock. Record actual counts in the tracker after the gate runs.
+
+## Debt and dead code
+
+The README describes future workflows. The CLI implements the scaffold status operation.
+
+## Deploy and operations
+
+The installed plugin is a local symlink at version 0.1.0. This work has no deployment step.
+
+## Content and product fit
+
+Dependency maintenance supports further development. The plugin remains a scaffold until it has usable project workflows.
+
+## Findings register
+
+| ID | Finding | Disposition |
+| --- | --- | --- |
+| A-001 | The owner dependency pins and lockfile changed. | Test the existing dependency refresh and preserve it on the private remote. |
+| A-002 | Generated local `.agent/` content appears untracked. | Ignore that directory and retain the owner-authored skill under `skills/`. |
+| A-003 | The CLI reports zero implemented operations and release compliance identifies missing UI. | Keep version 0.1.0 and defer publication. |
+
+## Impact on the requested change
+
+The Git delivery covers scaffold maintenance and this tracker. The Store release requires implemented project workflows.
+
+## Decisions
+
+Keep the pins as found. Validate the exact local changes and publish eligible source to GitHub only.

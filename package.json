@@ -11,10 +11,10 @@
     "validate": "ssss conformance --engine"
   },
   "dependencies": {
-    "@gregiteen/ssss-cli": "0.14.3"
+    "@gregiteen/ssss-cli": "0.14.8"
   },
   "devDependencies": {
-    "total-recall-brain": "3.41.3"
+    "total-recall-brain": "3.52.20"
   },
   "license": "MIT"
 }

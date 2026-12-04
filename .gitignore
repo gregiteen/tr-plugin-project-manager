@@ -1,6 +1,6 @@
 node_modules/
 .env*
-.agent/skills/total-recall/
+/.agent/
 dist/
 reports/
 .DS_Store
