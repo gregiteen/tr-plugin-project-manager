@@ -17,3 +17,8 @@ Read the exact launch record and `watch` outcome on the authorized node. Current
 Use the installed Mesh runtime to warm cold identity before checking placement. Its synchronous getter also supports pre-readiness owners. Reconciliation without a saved campaign responds with the Automations scheduler's structured `idle` outcome before consulting registry, placement or acquiring the pass.
 
 A scoped pass checks reserved parents in the canonical repositories selected by its current or saved scope, including sibling projects. An unscoped pass checks all reserved parents. The owner reads a bounded group of independent receipts concurrently and commits observed changes together before selecting work. When a pass is interrupted, the next pass takes over the ledger with every persisted claim intact.
+
+
+## Capacity verification follow-up — 2026-12-04
+
+Resolve the project through existing portfolio discovery. Verify local Mesh identity against the explicit sanctioned node and delegate to the owning Code Quality plugin. Preserve Code Quality's gate definitions, lock, and receipts. The operation does not create orchestration state.

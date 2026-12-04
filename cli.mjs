@@ -5,6 +5,7 @@ import { hostCore } from './host.mjs';
 import { discoverPortfolio, projectIdentity } from './portfolio.mjs';
 import { eligibleProjects, initialState, portfolioReport, runPortfolio, stopPortfolio } from './coordinator.mjs';
 import { metaharnessClient } from './metaharness.mjs';
+import { verifyProject } from './verify.mjs';
 
 const [{ globalBrainDirFor, readBrainToggles, readRegisteredProjects }, { PluginStateStore }] =
   await Promise.all([hostCore('brain-registry'), hostCore('plugin-state-store')]);
@@ -13,6 +14,7 @@ const scope = { repo: { type: 'string' }, project: { type: 'string' }, json: { t
 const commands = {
   status: scope,
   plan: scope,
+  verify: { ...scope, node: { type: 'string' } },
   run: { ...scope, execute: { type: 'boolean' }, once: { type: 'boolean' }, background: { type: 'boolean' }, 'retry-blocked': { type: 'boolean' } },
   reconcile: { json: { type: 'boolean' } },
   stop: { json: { type: 'boolean' } },
@@ -57,7 +59,7 @@ export async function run(argv = []) {
   const json = args.includes('--json');
   try {
     if (args.includes('--help') || subcommand === 'help' || subcommand === '--help') {
-      console.log('Usage: total-recall project-manager <status|plan|run|reconcile|stop> [--json]\nRun: add --execute to dispatch Metaharness; use --once for one pass or --background for selected-node reconciliation.');
+      console.log('Usage: total-recall project-manager <status|plan|verify|run|reconcile|stop> [--json]\nVerify: supply --repo, --project and the sanctioned --node for focused Code Quality gates.\nRun: add --execute to dispatch Metaharness; use --once for one pass or --background for selected-node reconciliation.');
       return;
     }
     if (!Object.hasOwn(commands, subcommand)) throw new Error(`Unknown Project Manager command ${subcommand}`);
@@ -76,6 +78,13 @@ export async function run(argv = []) {
     const registry = () => registrations ??= registered();
     const identify = id => (identity ??= projectIdentity(registry()))(id);
     const discover = scope => discoverPortfolio(registry(), scope);
+    if (subcommand === 'verify') {
+      const verification = await verifyProject(discover, { ...selected, node: values.node });
+      console.log(json ? JSON.stringify(verification)
+        : `${verification.project} on ${verification.node}: ${verification.ok ? 'passed' : 'failed'} (Code Quality ${verification.receipt?.runId ?? 'receipt unavailable'}).`);
+      if (!verification.ok) process.exitCode = verification.exitCode || 1;
+      return;
+    }
     let result;
     if (subcommand === 'reconcile' || subcommand === 'run' && values.execute) {
       const controller = new AbortController();

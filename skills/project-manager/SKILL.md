@@ -12,8 +12,11 @@ Read registered checkouts and follow the five-document project-management workfl
 ```bash
 total-recall project-manager status --json
 total-recall project-manager plan --repo <registered-repo> --json
+total-recall project-manager verify --repo <registered-repo> --project <name> --node <sanctioned-node> --json
 total-recall project-manager run --execute
 ```
+
+Use `verify` for focused gates on work already assigned directly. Run it on the sanctioned node and join each invocation before starting the next. It returns the Code Quality receipt for the configured fast tier.
 
 Use `--repo` and `--project` to narrow scope. Use `--once` to advance one pass and return. A later run reconciles existing job IDs before starting more work. Metaharness owns harness choice, review, recovery and landing. The coordinator requires checked tracker tasks, audit and verification evidence, and the completed folder before reporting verified completion.
 

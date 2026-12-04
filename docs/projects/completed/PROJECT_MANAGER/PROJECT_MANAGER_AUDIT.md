@@ -85,3 +85,8 @@ The Project Manager ledger recorded all six overlapping `HERMES_CARD` parents as
 | A-010 | Node-local state and Metaharness receipts do not constitute a distributed lock. | Require the recorded reconciliation node for execution and document rollout and authority transfer. |
 | A-011 | Mesh 0.3.9 returns cached identity from `getMeshSelf`, including a null result on a cold process. The Core compatibility module does not export the readiness method. | Load the installed Mesh runtime, await `ensureMeshStatus` when present, then verify the exact selected hostname. Retain the synchronous getter path for older Mesh owners. |
 | A-012 | The live ledger grew to 187 unresolved attempts, with 14 associated with `HERMES_CARD`. Reconciliation previously refreshed the entire ledger even for a scoped call. | Refresh only the selected canonical repositories and their sibling projects. Keep the full lookup for an unscoped pass and the existing scheduler timeout. |
+
+
+## Capacity verification follow-up — 2026-12-04
+
+Audit Status: Complete for direct verification. `cli.mjs` offers read-only plan and status plus managed execution and reconciliation. The managed path in `metaharness.mjs` always starts an orchestration with full gates. It cannot coordinate focused owner checks for work explicitly assigned to the current session.

@@ -18,3 +18,8 @@
 2. Enforce placement for state-changing entry points and make pass acquisition a native SSSS compare-and-swap. Claim the canonical project before submission and retain the original receipt title if submission is interrupted.
 3. Keep unresolved legacy and current parents active. Reconcile by exact ID or saved title, commit observed outcomes together, and allow unrelated projects to progress. Limit scoped receipt reads and changes to the selected canonical repositories and include sibling projects. Verify the scope with a production-sized controlled ledger and verify unscoped coverage separately.
 4. Use native CLI and SSSS fixtures to force a competing write, then exercise rapid calls, scheduled reconciliation, aliases, interrupted launch and resume, quota recovery, review and terminal release. Exercise the installed Mesh interface with both a cold asynchronous owner and the older synchronous owner. Run all configured plugin gates on the Mac mini and record the exact results and rollout requirements.
+
+
+## Capacity verification follow-up — 2026-12-04
+
+Add the owner command and cover scope, node validation, successful and failed receipts. Use it on the paired capacity integration's registered owner projects in separate sequential invocations on the Mac mini and record the results.

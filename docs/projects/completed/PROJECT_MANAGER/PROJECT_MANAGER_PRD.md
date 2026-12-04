@@ -18,3 +18,8 @@
 - Preserve one active project per repository so shared release work stays serialized. Let projects in other repositories advance while a claim is held. Keep status and plan read-only, and prevent a retry or campaign stop from discarding an unresolved claim.
 - Verify the selected node from a cold CLI process with the installed Mesh owner's readiness contract. An unscheduled reconciliation without a campaign stays idle without changing state.
 - A scoped pass only refreshes parent receipts in the selected canonical repositories, including sibling projects that hold the repository. An unscoped pass covers the whole ledger.
+
+
+## Capacity verification follow-up — 2026-12-04
+
+Provide an explicit Project Manager operation that runs the configured fast tier for an exact registered project on a selected current Mesh node and returns the Code Quality receipt and verdict.

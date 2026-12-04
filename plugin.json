@@ -45,6 +45,18 @@
         ]
       },
       {
+        "name": "verify",
+        "description": "Coordinate the configured fast Code Quality gates for one registered project on the selected local node",
+        "effect": "write",
+        "output": "json",
+        "terminal_only": true,
+        "args": [
+          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
+          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
+          { "name": "node", "flag": "--node", "label": "Sanctioned Mesh node", "type": "string" }
+        ]
+      },
+      {
         "name": "run",
         "description": "Run Metaharness and reconcile project docs until the work is complete or blocked",
         "effect": "write",
