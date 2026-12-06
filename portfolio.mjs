@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import { inputHash, resolvePlanOwnership, verifyPlanCatalog } from './ownership.mjs';
 
 const lanes = ['in-progress', 'planned', 'backlog', 'blocked', 'completed'];
 const documents = ['AUDIT', 'PRD', 'ARCHITECTURE', 'DEVELOPMENT_PLAN', 'PROJECT_TRACKER'];
@@ -76,15 +77,24 @@ function trackerEvidence(markdown) {
 }
 
 function readSuite(folder, name, lane) {
-  const files = new Map(directoryEntries(folder).filter(entry => entry.isFile()).map(entry => [entry.name.toUpperCase(), entry.name]));
+  const files = new Map();
+  for (const entry of directoryEntries(folder)) {
+    const key = entry.name.toUpperCase();
+    if (!documents.some(kind => [`${name.toUpperCase()}_${kind}.MD`, `${kind}.MD`, 'TRACKER.MD'].includes(key))) continue;
+    if (!entry.isFile() || files.has(key)) throw new Error(`Unsafe or ambiguous plan input at ${path.join(folder, entry.name)}`);
+    files.set(key, entry.name);
+  }
   const suite = {};
+  const inputs = {};
   const bodies = {};
   for (const kind of documents) {
     const file = files.get(`${name.toUpperCase()}_${kind}.MD`) ?? files.get(`${kind}.MD`)
       ?? (kind === 'PROJECT_TRACKER' ? files.get('TRACKER.MD') : undefined);
     if (file) {
       suite[kind] = path.join(folder, file);
-      bodies[kind] = readFileSync(suite[kind], 'utf8');
+      const bytes = readFileSync(suite[kind]);
+      inputs[kind] = inputHash(bytes);
+      bodies[kind] = bytes.toString('utf8');
     }
   }
   const tracker = bodies.PROJECT_TRACKER ?? '';
@@ -119,26 +129,40 @@ function readSuite(folder, name, lane) {
     issue = 'needs-scope';
     reason = 'Project documents contain no scoped work.';
   }
-  return { folder, name, lane, state, reason, issue, suite, missing, revision, verified,
+  return { folder, name, lane, state, reason, issue, suite, inputs, missing, revision, verified,
     tasks: { total: tasks.length, done: tasks.length - pending.length, pending: pending.length, next: pending[0]?.text ?? null } };
 }
 
 export function discoverPortfolio(registrations, { repo, project } = {}) {
+  if (project && (path.basename(project) !== project || project === '.' || project === '..' || /[\\\x00-\x1f]/.test(project))) {
+    throw new Error('Project scope must be a single Kanban folder name.');
+  }
   const repositories = [];
   const seen = new Set();
+  const linkedOwners = new Map();
   for (const registration of registrations) {
     if (repo && repo !== registration.name && repo !== registration.path) continue;
     if (!registration.enabled) continue;
     if (typeof registration.path !== 'string' || !path.isAbsolute(registration.path)) throw new Error('Invalid registered repository path');
-    const row = { name: registration.name || path.basename(registration.path), path: registration.path, projects: [], error: null };
+    const row = { name: registration.name || path.basename(registration.path), path: registration.path,
+      projects: [], error: null, projectScope: project ?? null };
     try {
       row.path = realpathSync(row.path);
       if (seen.has(row.path)) continue;
       seen.add(row.path);
-      const docsPath = path.join(row.path, 'docs');
-      const projectRoot = path.join(docsPath, 'projects');
-      if (lstatSync(docsPath, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Project docs directory is a symbolic link');
-      directoryEntries(projectRoot);
+      row.ownership = resolvePlanOwnership(registration, registrations);
+      if (!row.ownership) {
+        repositories.push(row);
+        continue;
+      }
+      const projectRoot = row.ownership.root;
+      if (row.ownership.split) {
+        const prior = linkedOwners.get(row.ownership.owner.commonDir);
+        if (prior) {
+          row.error = prior.error = `Ambiguous plan checkout ${projectRoot} is claimed by ${prior.path} and ${row.path}.`;
+        }
+        linkedOwners.set(row.ownership.owner.commonDir, row);
+      }
       for (const lane of lanes) {
         for (const entry of directoryEntries(path.join(projectRoot, lane))) {
           if (entry.name.startsWith('.') || (!entry.isDirectory() && !entry.isSymbolicLink())) continue;
@@ -151,6 +175,7 @@ export function discoverPortfolio(registrations, { repo, project } = {}) {
           }
         }
       }
+      if (!row.projects.some(item => item.lane !== 'completed')) verifyPlanCatalog(row.ownership, project);
     } catch (error) {
       row.error = error.message;
     }
@@ -159,6 +184,7 @@ export function discoverPortfolio(registrations, { repo, project } = {}) {
   if (repo && repositories.length === 0) throw new Error(`No enabled registered repository matches ${repo}`);
   if (project && !repositories.some(row => row.projects.length || row.error)) throw new Error(`No project matches ${project}`);
   for (const row of repositories) {
+    if (row.error) row.projects = [];
     const names = new Set();
     for (const item of row.projects) {
       if (names.has(item.name)) {

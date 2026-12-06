@@ -7,7 +7,7 @@ export async function verifyProject(discover, { repo, project, node }, {
   if (!repo || !project || !node) throw new Error('Supply --repo, --project and the sanctioned --node.');
   const portfolio = discover({ repo, project });
   const targets = portfolio.flatMap(repository => repository.projects
-    .filter(entry => !repository.error && !entry.missing.length)
+    .filter(entry => !repository.error && entry.missing?.length === 0)
     .map(() => repository.path));
   if (targets.length !== 1) throw new Error('The scope must identify one complete registered project suite.');
   const [cwd] = targets;

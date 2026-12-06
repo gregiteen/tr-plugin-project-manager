@@ -61,4 +61,8 @@ For contextual selection, use `total-recall decision compose --plugin <owner> --
 
 ## One master project per repository
 
-Each repository is worked through one open master project. When a repository holds two or more open projects, `run` first sends a documentation-only consolidation job: it analyzes the code and every open project, writes `<REPO>_MASTER` with a ledger that maps every open task once, and moves the originals to `docs/projects/archived/` with an `ARCHIVED.md` pointer. Every job, consolidation or project, runs analysis and documentation before any source change. Every eligible repository is dispatched in the same pass; Metaharness decides admission and capacity.
+Each registered source is worked through one open master. With two or more open projects, Project Manager prepares a docs-only job to map each open task to the master, preserve holds, and archive the originals with successor pointers. The job uses paths relative to the Git checkout that owns the plans. Tracked plans use the source checkout. A real private companion checkout at `docs/projects` uses its own root, with the matching `-projects` origin in the source namespace.
+
+Use `plan --repo <name> --json` to see the selected stage, checkout and prelaunch blockers. Reconcile pending plan inputs in their owning checkout and preserve local edits before retrying. Project Manager keeps the registered source claim and the stage checkout in the portfolio ledger. Ordinary development requires a verified docs landing still present on the docs remote before any source stage starts. Separate owners also require a docs closeout to record the verified source work.
+
+The installed Metaharness interface must preserve the source brain and restrict writes and landing to the selected checkout. Metaharness 0.5.54 keeps its existing source-root execution path. Project Manager reports a prelaunch blocker for separate owners until the runner supports those boundaries.

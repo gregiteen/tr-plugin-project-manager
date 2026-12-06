@@ -1,7 +1,7 @@
 ---
 name: project-manager
 description: "Coordinate Metaharness to complete documented projects across registered repositories."
-version: 0.2.1
+version: 0.2.2
 repo_scoped: false
 ---
 
@@ -23,3 +23,5 @@ Use `--repo` and `--project` to narrow scope. Use `--once` to advance one pass a
 Place the Project Manager task on one Total Recall daemon node before executing work. Run execution commands there so they share the same SSSS ledger. Add `--background` to arm automatic dispatch. Without a campaign, the scheduler only refreshes existing receipts. Use `stop` to disarm future dispatch and Metaharness itself to cancel a particular job. Use `--retry-blocked` after a recorded failure has been addressed. Quota, review and unresolved launch receipts keep ownership of the project and reserve its repository. A disabled Metaharness leaves claims intact and pauses receipt reads until the next enabled pass. Follow the original parent through `total-recall meta-harness watch <job-id> --json`.
 
 Use `statusCounts` and project `status` for the visible status, or `job` for the last recorded execution state. A project can require verification or be complete independently of its last job. The `execution` field reports whether host policy permits Metaharness to run.
+
+Read `plan` for the selected Git checkout and stage. Pending or diverged plan inputs block submission and stay in their owner. Land the intended plan inputs and sync the owning checkout before retrying. After a verified docs landing is undone, review the current plan and use `--retry-blocked` to repeat the docs stage under the original owner. A separate docs checkout requires the Metaharness workspace and brain boundary reported by prelaunch.

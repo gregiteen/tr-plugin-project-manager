@@ -3,7 +3,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { hostCore } from './host.mjs';
 import { discoverPortfolio, projectIdentity } from './portfolio.mjs';
-import { eligibleProjects, initialState, portfolioReport, runPortfolio, stopPortfolio } from './coordinator.mjs';
+import { initialState, portfolioReport, previewPortfolio, runPortfolio, stopPortfolio } from './coordinator.mjs';
 import { metaharnessClient } from './metaharness.mjs';
 import { verifyProject } from './verify.mjs';
 
@@ -121,11 +121,11 @@ export async function run(argv = []) {
       }
     } else {
       const state = store.read(initialState());
-      result = portfolioReport(discover(selected), state, { identify, execution: metaharnessClient().availability() });
-      if (subcommand === 'plan' || subcommand === 'run') {
-        result.next = eligibleProjects(result, state, identify)
-          .map(({ project, repository }) => ({ repository: repository.name, project: project.name, next: project.tasks.next }));
-      }
+      const repositories = discover(selected);
+      const metaharness = metaharnessClient();
+      result = subcommand === 'plan' || subcommand === 'run'
+        ? await previewPortfolio(repositories, state, identify, metaharness)
+        : portfolioReport(repositories, state, { identify, execution: metaharness.availability() });
     }
     const detailScope = subcommand === 'reconcile' ? result.campaign?.scope : selected;
     if (json) console.log(JSON.stringify(outputReport(result, Boolean(detailScope?.repo || detailScope?.project))));

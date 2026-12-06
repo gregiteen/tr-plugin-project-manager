@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { initialState } from '../coordinator.mjs';
+import { gitFixture, publish } from './git-fixture.mjs';
 import { PluginStateStore } from 'total-recall-brain/src/core/plugin-state-store.mjs';
 
 const source = fileURLToPath(new URL('..', import.meta.url));
@@ -143,11 +144,13 @@ function fixture(t) {
 
   const create = (repo, project, id) => {
     const repoPath = path.join(root, repo);
+    if (!fs.existsSync(path.join(repoPath, '.git'))) gitFixture(root, repo, repoPath);
     const folder = path.join(repoPath, 'docs/projects/in-progress', project);
     fs.mkdirSync(folder, { recursive: true });
     for (const [file, content] of Object.entries({ AUDIT: '**Audit Status**: Complete', PRD: 'Work', ARCHITECTURE: 'Design', DEVELOPMENT_PLAN: 'Plan', PROJECT_TRACKER: '- [ ] Work' })) {
       fs.writeFileSync(path.join(folder, `${file}.md`), content);
     }
+    publish(repoPath);
     register(repo, repoPath, id);
     return { repo: repoPath, folder, identity: JSON.stringify([repoPath, project]) };
   };
@@ -198,10 +201,10 @@ function fixture(t) {
   };
 }
 
-function receipt(id, { title = id, parent, result = null, lastError, needsReview = false } = {}) {
+function receipt(id, { title = id, parent, result = null, lastError, needsReview = false, workspace } = {}) {
   const record = { job: id, operation: 'orchestrate', title };
   return { record, result, watch: { ok: true, job: { id, ...record }, status: { state: result ? 'finished' : 'running' },
-    ...(parent ? { orchestration: { id, status: parent, lastError, needsReview } } : {}) } };
+    ...(parent ? { orchestration: { id, status: parent, lastError, needsReview, workspace } } : {}) } };
 }
 
 function okay(result) {
@@ -273,7 +276,7 @@ test('native foreground and daemon commands race the same SSSS version and start
   assert.equal(pending.jobs[0].id, null);
   assert.equal(pending.jobs[0].title, launch.title);
   assert.equal(pending.jobs[0].claimKey, JSON.stringify([checkoutId, 'CARD']));
-  f.putReceipts({ [launch.id]: receipt(launch.id, { title: launch.title, parent: 'waiting', lastError: 'Quota hold' }) });
+  f.putReceipts({ [launch.id]: receipt(launch.id, { title: launch.title, parent: 'waiting', lastError: 'Quota hold', workspace: launch.repo }) });
   f.release('launch');
   const both = await Promise.all([daemon, foreground]);
   assert.equal(both.filter(entry => !entry.body?.busy).length, 1);
@@ -410,14 +413,20 @@ test('native detached campaign resumes a killed launch and waits through a missi
   assert.equal(f.starts().length, 1);
   assert.equal(f.state().jobs[0].id, null);
   assert.equal(f.state().jobs[0].title, launch.title);
-  f.putReceipts({ [launch.id]: receipt(launch.id, { title: launch.title, parent: 'running' }) });
+  f.putReceipts({ [launch.id]: receipt(launch.id, { title: launch.title, parent: 'running', workspace: alpha.repo }) });
   okay(await f.call(['reconcile']));
   assert.equal(f.state().jobs[0].id, launch.id);
   assert.equal(f.starts().length, 1);
 
-  f.putReceipts({ [launch.id]: receipt(launch.id, { title: launch.title, parent: 'failed', lastError: 'Terminal failure' }) });
+  f.putReceipts({ [launch.id]: receipt(launch.id, { title: launch.title, parent: 'failed', lastError: 'Terminal failure', workspace: alpha.repo }) });
   okay(await f.call(['reconcile']));
   assert.equal(f.state().jobs[0].state, 'failed');
   assert.ok(f.state().jobs[0].settledAt);
+  assert.equal(f.starts().length, 1, 'pending changes prevent a replacement launch');
+  const blocked = okay(await f.call(['run', '--repo', 'alpha', '--execute', '--once']));
+  assert.match(blocked.repositories[0].projects[0].reason, /Pending plan inputs.*PRD.md/);
+  publish(alpha.repo);
+  okay(await f.call(['run', '--repo', 'alpha', '--execute', '--once', '--retry-blocked']));
   assert.equal(f.starts().length, 2);
+  assert.equal(f.state().jobs[1].assignment.checkout.path, alpha.repo);
 });

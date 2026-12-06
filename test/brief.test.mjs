@@ -2,42 +2,45 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { consolidationBrief, projectBrief } from '../coordinator.mjs';
 
-const repository = { path: '/work/app' };
+const source = { path: '/work/app', base: 'source-base' };
+const checkout = { path: '/work/app/docs/projects', base: 'docs-base' };
+const assignment = { source, checkout, docs: checkout, split: true, brain: '/work/app/.agent/skills/total-recall',
+  projectId: 'project-id', readOnly: [{ path: source.path, commit: source.base }] };
 const project = {
   name: 'LAUNCH',
-  suite: { AUDIT: 'a.md', PRD: 'p.md', ARCHITECTURE: 'r.md', DEVELOPMENT_PLAN: 'd.md', PROJECT_TRACKER: 't.md' },
+  suite: { AUDIT: 'in-progress/LAUNCH/AUDIT.md', PROJECT_TRACKER: 'in-progress/LAUNCH/PROJECT_TRACKER.md' },
   missing: [],
   tasks: { next: 'Ship it' },
 };
 
-test('brief orders analysis, then docs, then work, and gates work on both', () => {
-  const brief = projectBrief(repository, project);
-  const analyze = brief.indexOf('Phase 1 — Analyze the code and docs.');
-  const docs = brief.indexOf('Phase 2 — Improve the docs.');
-  const work = brief.indexOf('Phase 3 — Work.');
-  assert.ok(analyze > 0 && docs > analyze && work > docs, 'phases appear in order');
-  assert.match(brief, /Do not skip, merge or reorder them/);
-  assert.match(brief, /Phase 3 may start only after phases 1 and 2 are complete/);
-  assert.match(brief, /Read the owning source code[^\n]*every project document/);
-  assert.match(brief, /Change no source code in this phase/);
-  assert.match(brief, /Land this documentation change before any source change/);
-  assert.match(brief, /If phase 1 or phase 2 cannot finish, stop and report the blocker\. Do not start phase 3\./);
-  assert.match(brief, /evidence for each phase/);
-  // The completion instruction must sit inside phase 3, never before the docs phase.
-  assert.ok(brief.indexOf('Complete the documented work') > work);
+test('the docs and source briefs describe different jobs linked by the verified docs commit', () => {
+  const docs = projectBrief(source, project, { ...assignment, stage: 'docs' });
+  const analyze = docs.indexOf('Phase 1 — Analyze the code and docs.');
+  const improve = docs.indexOf('Phase 2 — Improve the docs.');
+  assert.ok(analyze > 0 && improve > analyze);
+  assert.match(docs, /docs\/projects at Git base docs-base/);
+  assert.match(docs, /project ID project-id/);
+  assert.match(docs, /registered project brain \/work\/app\/\.agent\/skills\/total-recall/);
+  assert.match(docs, /source code, configuration and tests at source-base as read-only evidence/);
+  assert.match(docs, /Do not start source work/);
+  assert.doesNotMatch(docs, /Phase 3/);
+  const work = projectBrief(source, project, { ...assignment, checkout: source, stage: 'source',
+    docsLanding: { commit: 'landed-plan', remote: 'private-origin', branch: 'main' } });
+  assert.match(work, /already landed: landed-plan on private-origin \(main\)/);
+  assert.match(work, /Phase 3 — Work/);
+  assert.doesNotMatch(work, /Phase [12]/);
 });
 
-test('consolidation brief analyzes, writes one master with a full task ledger, then archives without deleting', () => {
-  const repo = { path: '/work/festech.live', projects: [] };
+test('consolidation brief analyzes, writes the full task ledger, then archives with owner-relative paths', () => {
   const sources = [
-    { name: 'LAUNCH', lane: 'in-progress', folder: '/work/festech.live/docs/projects/in-progress/LAUNCH',
-      suite: { AUDIT: 'a.md' }, tasks: { total: 5, pending: 2 } },
-    { name: 'REFRESH', lane: 'backlog', folder: '/work/festech.live/docs/projects/backlog/REFRESH',
-      suite: {}, tasks: { total: 3, pending: 3 } },
+    { name: 'FESTECH_LIVE_MASTER', lane: 'in-progress', folder: 'in-progress/FESTECH_LIVE_MASTER',
+      suite: { AUDIT: 'in-progress/FESTECH_LIVE_MASTER/AUDIT.md' }, tasks: { total: 5, pending: 2 } },
+    { name: 'REFRESH', lane: 'backlog', folder: 'backlog/REFRESH', suite: {}, tasks: { total: 3, pending: 3 } },
   ];
-  repo.projects = sources;
-  const brief = consolidationBrief(repo, sources);
+  const brief = consolidationBrief(source, sources, { ...assignment, stage: 'consolidate',
+    master: 'FESTECH_LIVE_MASTER', masterPath: 'in-progress/FESTECH_LIVE_MASTER', archives: ['archived/REFRESH'] });
   assert.match(brief, /one master project named FESTECH_LIVE_MASTER/);
+  assert.match(brief, /extend the existing FESTECH_LIVE_MASTER project/);
   assert.match(brief, /change no source code/);
   const analyze = brief.indexOf('Phase 1 — Analyze.');
   const master = brief.indexOf('Phase 2 — Write the master.');
@@ -47,19 +50,9 @@ test('consolidation brief analyzes, writes one master with a full task ledger, t
   assert.match(brief, /maps every open task of every source project exactly once/);
   assert.match(brief, /Keep every hold, approval gate and blocked item in force/);
   assert.match(brief, /work required from other repositories as named dependencies/);
-  assert.match(brief, /docs\/projects\/archived\/<name>\/ and add an ARCHIVED\.md/);
+  assert.match(brief, /Create in-progress\/FESTECH_LIVE_MASTER\//);
+  assert.match(brief, /owner-relative archive \(archived\/REFRESH\) and add an ARCHIVED\.md/);
   assert.match(brief, /Delete nothing/);
   assert.match(brief, /Do not archive a project whose tasks are not all mapped/);
-  assert.match(brief, /- LAUNCH \(lane in-progress, 2 open of 5 tasks/);
-  assert.match(brief, /- REFRESH \(lane backlog, 3 open of 3 tasks/);
-});
-
-test('consolidation reuses an existing master project name', () => {
-  const sources = [
-    { name: 'APP_MASTER', lane: 'in-progress', folder: '/x/APP_MASTER', tasks: {} },
-    { name: 'EXTRA', lane: 'planned', folder: '/x/EXTRA', tasks: {} },
-  ];
-  const brief = consolidationBrief({ path: '/work/app', projects: sources }, sources);
-  assert.match(brief, /one master project named APP_MASTER/);
-  assert.match(brief, /extend the existing APP_MASTER project/);
+  assert.match(brief, /\(lane in-progress, 2 open of 5 tasks/);
 });

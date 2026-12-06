@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { discoverPortfolio } from '../portfolio.mjs';
 import { initialState, portfolioReport, runPortfolio } from '../coordinator.mjs';
+import { gitFixture, publish } from './git-fixture.mjs';
 import { PluginStateStore } from 'total-recall-brain/src/core/plugin-state-store.mjs';
 
 const verification = [
@@ -17,18 +18,22 @@ const verification = [
 ].join('\n');
 
 function fixture(t) {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'project-manager-'));
+  const root = path.resolve(os.tmpdir(), mkdtempSync(path.join(os.tmpdir(), 'project-manager-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const registrations = [];
   const create = (repo, name, lane = 'in-progress', tracker = '- [/] Finish the work') => {
     const repoPath = path.join(root, repo);
-    if (!registrations.some(row => row.path === repoPath)) registrations.push({ name: repo, path: repoPath, enabled: true });
+    if (!registrations.some(row => row.path === repoPath)) {
+      gitFixture(root, repo, repoPath);
+      registrations.push({ name: repo, path: repoPath, enabled: true });
+    }
     const project = path.join(repoPath, 'docs/projects', lane, name);
     mkdirSync(project, { recursive: true });
     for (const [kind, content] of Object.entries({
       AUDIT: '**Audit Status**: Complete', PRD: 'Scoped work', ARCHITECTURE: 'Design',
       DEVELOPMENT_PLAN: 'Implementation', PROJECT_TRACKER: tracker,
     })) writeFileSync(path.join(project, `${name}_${kind}.md`), content);
+    publish(repoPath);
     return project;
   };
   const complete = (project) => {
@@ -38,7 +43,10 @@ function fixture(t) {
     mkdirSync(path.dirname(destination), { recursive: true });
     renameSync(project, destination);
   };
-  return { root, registrations, create, complete, discover: () => discoverPortfolio(registrations) };
+  const land = name => ({ state: 'finished', landings: [publish(path.join(root, name))] });
+  const docs = folder => writeFileSync(path.join(folder, `${path.basename(folder)}_AUDIT.md`),
+    `**Audit Status**: Complete\nVerified code on ${Date.now()}`);
+  return { root, registrations, create, complete, land, docs, discover: () => discoverPortfolio(registrations) };
 }
 
 function stateStore() {
@@ -125,26 +133,26 @@ test('resumes an existing job and keeps dispatching through partial and cross-re
   const starts = [];
   const runs = new Map();
   const options = { discover: data.discover, store, metaharness: {
-    async start(repo, brief) {
+    async start(repo, brief, _title, assignment) {
       assert.match(brief, /PROJECT_TRACKER\.md/);
-      starts.push(repo.name);
+      starts.push(`${repo.name}-${assignment.stage}`);
       const id = `job-${starts.length}`;
-      runs.set(id, `${repo.name}-${starts.filter(name => name === repo.name).length}`);
+      runs.set(id, { repo: repo.name, stage: assignment.stage });
       return id;
     },
     async inspect(id) {
-      const run = runs.get(id);
-      if (run === 'alpha-1') writeFileSync(path.join(a, 'FIRST_PROJECT_TRACKER.md'), '- [x] Initial work\n- [ ] Follow-up');
-      if (run === 'alpha-2') data.complete(a);
-      if (run === 'beta-1') data.complete(b);
-      return { state: 'finished' };
+      const { repo, stage } = runs.get(id);
+      if (stage === 'docs') data.docs(repo === 'alpha' ? a : b);
+      else if (id === 'job-3') writeFileSync(path.join(a, 'FIRST_PROJECT_TRACKER.md'), '- [x] Initial work\n- [ ] Follow-up');
+      else data.complete(repo === 'alpha' ? a : b);
+      return data.land(repo);
     },
   } };
   await runPortfolio({ ...options, singlePass: true });
-  assert.deepEqual(starts, ['alpha', 'beta'], 'every eligible repository starts in one pass');
+  assert.deepEqual(starts, ['alpha-docs', 'beta-docs'], 'every eligible repository starts in one pass');
   assert.equal(store.read().jobs[0].id, 'job-1');
   const result = await runPortfolio({ ...options, store: new PluginStateStore(statePath, 'project-manager') });
-  assert.deepEqual(starts, ['alpha', 'beta', 'alpha']);
+  assert.deepEqual(starts, ['alpha-docs', 'beta-docs', 'alpha-source', 'beta-source', 'alpha-docs', 'alpha-source']);
   assert.equal(result.complete, true);
   assert.equal(result.totals.complete, 2);
 });
@@ -160,7 +168,7 @@ test('holds duplicate dispatch while an approval is pending and advances other r
     async inspect(id) {
       if (id === 'alpha') return { state: 'waiting', reason: 'Approval required' };
       data.complete(b);
-      return { state: 'finished' };
+      return data.land('beta');
     },
   } });
   assert.deepEqual(starts, ['alpha', 'beta']);
@@ -178,31 +186,30 @@ test('consolidates a multi-project repository into one master, then works the ma
   const briefs = [];
   const runs = new Map();
   const result = await runPortfolio({ discover: data.discover, store, metaharness: {
-    async start(repo, brief) {
+    async start(repo, brief, _title, assignment) {
       briefs.push({ repo: repo.name, brief });
       const id = `job-${briefs.length}`;
-      runs.set(id, { repo: repo.name, brief });
+      runs.set(id, { repo: repo.name, stage: assignment.stage });
       return id;
     },
     async inspect(id) {
-      const { repo, brief } = runs.get(id);
-      if (brief.includes('consolidation assignment')) {
-        // The consolidation archives both sources and leaves one open master.
+      const { repo, stage } = runs.get(id);
+      if (stage === 'consolidate') {
+        data.create('alpha', 'ALPHA_MASTER');
         for (const source of [first, second]) {
           const target = path.resolve(source, '../../archived', path.basename(source));
           mkdirSync(path.dirname(target), { recursive: true });
           renameSync(source, target);
         }
-        data.create('alpha', 'ALPHA_MASTER');
-      } else if (repo === 'alpha') {
-        data.complete(path.join(data.root, 'alpha/docs/projects/in-progress/ALPHA_MASTER'));
       } else {
-        data.complete(path.join(data.root, 'beta/docs/projects/in-progress/SOLO'));
+        const folder = path.join(data.root, repo, 'docs/projects/in-progress', repo === 'alpha' ? 'ALPHA_MASTER' : 'SOLO');
+        if (stage === 'docs') data.docs(folder);
+        else data.complete(folder);
       }
-      return { state: 'finished' };
+      return data.land(repo);
     },
   } });
-  assert.deepEqual(briefs.map(item => item.repo), ['alpha', 'beta', 'alpha']);
+  assert.deepEqual(briefs.map(item => item.repo), ['alpha', 'beta', 'alpha', 'beta', 'alpha']);
   const [consolidation, solo, master] = briefs.map(item => item.brief);
   assert.match(consolidation, /consolidation assignment/);
   assert.match(consolidation, /- FIRST \(lane in-progress/);
@@ -224,7 +231,7 @@ test('a successful agent exit without tracker evidence remains unresolved', asyn
     async start() { return `job-${++count}`; },
     async inspect() { return { state: 'finished' }; },
   } });
-  assert.equal(count, 3);
+  assert.equal(count, 1);
   assert.equal(result.totals.blocked, 1);
   assert.equal(result.complete, false);
 });
@@ -237,7 +244,7 @@ test('recovers a dispatch by the recorded title when the acknowledgement is lost
   const result = await runPortfolio({ discover: data.discover, store, metaharness: {
     async start(_repo, _brief, offered) { assert.equal(title, undefined); title = offered; throw new Error('Disconnected'); },
     async find(recorded) { return recorded === title ? 'recovered' : null; },
-    async inspect(id) { assert.equal(id, 'recovered'); data.complete(project); return { state: 'finished' }; },
+    async inspect(id) { assert.equal(id, 'recovered'); data.complete(project); return data.land('alpha'); },
   } });
   assert.equal(result.complete, true);
   assert.equal(store.read().jobs[0].id, 'recovered');

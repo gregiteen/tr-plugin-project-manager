@@ -2,7 +2,7 @@
   "$schema": "https://github.com/gregiteen/total-recall/blob/main/metadata.plugin.schema.json",
   "id": "project-manager",
   "name": "Project Manager",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Read registered repositories' project docs and coordinate Metaharness runs through verified completion.",
   "license": "MIT",
   "auth": {
