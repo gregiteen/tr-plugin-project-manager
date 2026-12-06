@@ -88,15 +88,17 @@ export async function run(argv = []) {
       return;
     }
     let result;
-    if (subcommand === 'reconcile' || subcommand === 'run' && values.execute) {
+    if (subcommand === 'status' || subcommand === 'reconcile' || subcommand === 'run' && values.execute) {
       const controller = new AbortController();
       const stop = () => controller.abort();
       process.once('SIGTERM', stop);
       process.once('SIGINT', stop);
       try {
         result = await runPortfolio({ discover, store, metaharness: metaharnessClient(),
-          signal: controller.signal, singlePass: subcommand === 'reconcile' || values.once || values.background,
-          scope: selected, identify, authorize: requireLocalTaskPlacement, reconcileCampaign: subcommand === 'reconcile',
+          signal: controller.signal, singlePass: subcommand === 'status' || subcommand === 'reconcile' || values.once || values.background,
+          receiptOnly: subcommand === 'status', scope: selected, identify,
+          authorize: subcommand === 'status' ? undefined : requireLocalTaskPlacement,
+          reconcileCampaign: subcommand === 'reconcile',
           retryBlocked: values['retry-blocked'],
           campaign: values.background ? { scope: selected, startedAt: new Date().toISOString() } : undefined,
           onEvent: event => { if (!json) console.error(`${event.project} ${event.state}${event.job ? ` · ${event.job}` : ''}`); },
@@ -110,7 +112,7 @@ export async function run(argv = []) {
           ...(result.execution ? { execution: result.execution } : {}) }));
         return;
       }
-      if (result.busy) {
+      if (result.busy && subcommand !== 'status') {
         console.log(json ? JSON.stringify({ ok: true, busy: true }) : 'Project Manager is already reconciling.');
         if (subcommand === 'run') process.exitCode = 2;
         return;

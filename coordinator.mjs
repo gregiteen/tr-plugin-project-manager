@@ -243,11 +243,23 @@ async function reconcileAttempts({ attempts, state, targets, identify, metaharne
 
 export async function runPortfolio({ discover, store, metaharness, wait = delay, pollMs = 5000, isAlive = alive,
   signal, onEvent = () => {}, retryBlocked = false, singlePass = false, campaign, reconcileCampaign = false,
-  scope, identify = unchanged, authorize = async () => {} }) {
+  receiptOnly = false, scope, identify = unchanged, authorize = async () => {} }) {
   const retryAfter = retryBlocked ? new Date().toISOString() : '';
   let selected = scope;
   const execution = cwd => metaharness.availability?.(cwd) ?? { state: 'enabled' };
   const report = state => portfolioReport(discover(selected), state, { isAlive, identify, execution: execution() });
+  if (receiptOnly) {
+    const snapshot = store.read(initialState());
+    if (execution().state !== 'enabled') return report(snapshot);
+    const state = { ...snapshot,
+      jobs: snapshot.jobs.map(attempt => ({ ...attempt })),
+      blockers: snapshot.blockers.map(blocker => ({ ...blocker })) };
+    const repositories = discover(selected);
+    await reconcileAttempts({ attempts: attemptsInScope(state.jobs, repositories, selected, identify),
+      state, targets: repositories.flatMap(repository => repository.projects), identify, metaharness, signal,
+      save: () => {}, onEvent });
+    return report(state);
+  }
   do {
     const snapshot = store.read(initialState());
     if (reconcileCampaign && !snapshot.campaign && !snapshot.jobs.some(active)) return { idle: true };

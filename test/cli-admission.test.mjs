@@ -245,6 +245,64 @@ test('native scheduled reconciliation settles existing receipts while dispatch i
   assert.equal(okay(await f.call(['status', '--repo', 'alpha'])).repositories[0].projects[0].status, 'canceled');
 });
 
+test('status settles a cancelled capacity-held consolidation without retry wording or dispatch', async t => {
+  const f = fixture(t);
+  const first = f.create('alpha', 'FIRST');
+  f.create('alpha', 'SECOND');
+  const status = okay(await f.call(['status', '--repo', 'alpha', '--project', 'FIRST']));
+  const project = status.repositories[0].projects[0];
+  f.store.write({ ...initialState(), jobs: [{ id: 'cancelled-consolidation', project: first.identity,
+    claimKey: first.identity, revision: project.revision, repo: first.repo, name: 'alpha consolidation',
+    kind: 'consolidate', sources: ['FIRST', 'SECOND'], state: 'waiting',
+    reason: 'Job is held for host capacity. It will retry automatically when capacity is available.',
+    startedAt: '2026-12-06T01:05:16.533Z' }] });
+  const receiptState = receipt('cancelled-consolidation', { title: 'Consolidate alpha project plans',
+    result: { ok: false, cancelled: true, failureKind: 'host-capacity',
+      error: 'Job is held for host capacity. It will retry automatically when capacity is available.' } });
+  receiptState.watch.status.state = 'cancelled';
+  receiptState.watch.orchestration = { id: 'cancelled-consolidation', status: 'waiting',
+    lastError: 'Job is held for host capacity. It will retry automatically when capacity is available.' };
+  receiptState.watch.hostAdmission = { status: 'cancelled', finishedAt: '2026-12-06T01:07:33.546Z', canRetry: false };
+  f.putReceipts({ 'cancelled-consolidation': receiptState });
+
+  const report = okay(await f.call(['status', '--repo', 'alpha', '--project', 'FIRST']));
+  const row = report.repositories[0].projects[0];
+  assert.equal(row.job.state, 'cancelled');
+  assert.equal(row.status, 'canceled');
+  assert.doesNotMatch(JSON.stringify(row), /retry automatically/i);
+  assert.equal(f.state().jobs[0].state, 'waiting');
+  assert.equal(f.state().jobs[0].settledAt, undefined);
+  assert.deepEqual(f.state().blockers, []);
+  assert.deepEqual(f.watches(), ['cancelled-consolidation']);
+  assert.deepEqual(f.starts(), []);
+  assert.equal(f.state().campaign, null);
+});
+
+test('status keeps retryable holds waiting and reports missing receipts as unresolved', async t => {
+  const f = fixture(t);
+  const retryable = f.create('alpha', 'RETRYABLE');
+  const unavailable = f.create('alpha', 'UNAVAILABLE');
+  const status = okay(await f.call(['status', '--repo', 'alpha']));
+  const revisions = Object.fromEntries(status.repositories[0].projects.map(project => [project.name, project.revision]));
+  f.store.write({ ...initialState(), jobs: [
+    { id: 'retryable-hold', project: retryable.identity, claimKey: retryable.identity,
+      revision: revisions.RETRYABLE, repo: retryable.repo, state: 'waiting', startedAt: '2026-12-06T01:00:00Z' },
+    { id: 'unavailable-receipt', project: unavailable.identity, claimKey: unavailable.identity,
+      revision: revisions.UNAVAILABLE, repo: unavailable.repo, state: 'waiting', startedAt: '2026-12-06T01:01:00Z' },
+  ] });
+  f.putReceipts({ 'retryable-hold': receipt('retryable-hold', { parent: 'waiting',
+    lastError: 'Host capacity hold remains retryable.' }) });
+
+  const report = okay(await f.call(['status', '--repo', 'alpha']));
+  const rows = Object.fromEntries(report.repositories[0].projects.map(project => [project.name, project]));
+  assert.equal(rows.RETRYABLE.job.state, 'waiting');
+  assert.equal(rows.RETRYABLE.reason, 'Host capacity hold remains retryable.');
+  assert.equal(rows.UNAVAILABLE.job.state, 'waiting');
+  assert.match(rows.UNAVAILABLE.reason, /Cannot read the original Metaharness receipt/);
+  assert.ok(f.state().jobs.every(job => !job.settledAt));
+  assert.deepEqual(f.starts(), []);
+});
+
 test('native foreground and daemon commands race the same SSSS version and start exactly one parent', async t => {
   const f = fixture(t);
   f.create('alpha', 'CARD', checkoutId);

@@ -26,7 +26,7 @@
     "subcommands": [
       {
         "name": "status",
-        "description": "Read project status and tracked Metaharness runs across registered repositories",
+        "description": "Refresh existing Metaharness receipts and read project status without dispatching work",
         "effect": "read",
         "output": "json",
         "args": [

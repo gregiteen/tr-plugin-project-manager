@@ -17,3 +17,8 @@ test('every file the manifest references exists', () => {
   const refs = [manifest.cli?.handler, manifest.compile?.generator, manifest.ui?.design_tokens, ...(manifest.skills || []).map((s) => s.path), ...(manifest.ui?.elements || []).map((e) => e.module)].filter(Boolean);
   for (const ref of refs) assert.ok(fs.existsSync(path.join(root, ref)), `missing ${ref}`);
 });
+
+test('status remains read-effect under the host status-command contract', () => {
+  const status = manifest.cli.subcommands.find(command => command.name === 'status');
+  assert.equal(status.effect, 'read');
+});
