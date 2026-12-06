@@ -71,7 +71,7 @@ export function prepareAssignment(repository, projects, prior, { retryAfter = ''
     try {
       docsLanding = verifyStageLanding(docsStage.assignment, docsStage.landings);
     } catch (error) {
-      if (!(retryAfter > docsStage.startedAt && error.code === 'plan-undone')) throw error;
+      if (!(retryAfter > docsStage.startedAt && error.code === 'stage-undone')) throw error;
     }
   }
   if (consolidate && previousConsolidation?.verifiedLanding) {
@@ -79,12 +79,18 @@ export function prepareAssignment(repository, projects, prior, { retryAfter = ''
       verifyStageLanding(previousConsolidation.assignment, previousConsolidation.landings);
       throw new Error(`Consolidation already landed in ${owner.path}. Sync the verified master and archive paths before retrying.`);
     } catch (error) {
-      if (!(retryAfter > previousConsolidation.startedAt && error.code === 'plan-undone')) throw error;
+      if (!(retryAfter > previousConsolidation.startedAt && error.code === 'stage-undone')) throw error;
     }
   }
-  const trackSource = split && docsLanding && priorSource && prior.indexOf(priorSource) > prior.indexOf(docsStage);
-  const stage = consolidate ? 'consolidate' : trackSource ? 'tracker' : docsLanding ? 'source' : 'docs';
-  const sourceLanding = trackSource ? { ...verifyStageLanding(priorSource.assignment, priorSource.landings), job: priorSource.id } : null;
+  let sourceLanding;
+  if (split && docsLanding && priorSource && prior.indexOf(priorSource) > prior.indexOf(docsStage)) {
+    try {
+      sourceLanding = { ...verifyStageLanding(priorSource.assignment, priorSource.landings), job: priorSource.id };
+    } catch (error) {
+      if (!(retryAfter > priorSource.startedAt && error.code === 'stage-undone')) throw error;
+    }
+  }
+  const stage = consolidate ? 'consolidate' : sourceLanding ? 'tracker' : docsLanding ? 'source' : 'docs';
   if (remote) {
     requireRemoteBase(owner);
     if (split) requireRemoteBase(source);

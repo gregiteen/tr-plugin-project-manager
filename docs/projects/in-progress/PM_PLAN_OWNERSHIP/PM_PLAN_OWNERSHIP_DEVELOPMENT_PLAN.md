@@ -6,3 +6,5 @@
 4. Verify working behavior with Git fixtures and the configured Mac mini gates. Prepare the release metadata and verify external evidence when the harness has committed and landed the isolated work.
 
 Revalidate plan inputs after runner admission and before invoking Metaharness. Test an edit during admission and confirm a refused launch leaves the edits intact and does not hold the canonical claim.
+
+In a real Git fixture, revert a landed source change before scheduling the tracker update. Verify the tracker stays blocked and an explicit retry starts source work under the same owner and the approved docs landing.

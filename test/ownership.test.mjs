@@ -223,7 +223,7 @@ test('a late input edit stops submission, preserves the edit and releases the pr
   assert.equal(f.store().read().jobs[0].assignment.checkout.path, f.docs);
 });
 
-test('mixed stages retain the held owner across restart and refuse source after an undo', async t => {
+test('mixed stages retain their owners across restart and retry after docs or source undo', async t => {
   const f = setup(t);
   const runner = controlledRunner(f);
   await runner.run();
@@ -271,13 +271,31 @@ test('mixed stages retain the held owner across restart and refuse source after 
   appendFileSync(path.join(f.source, 'app.mjs'), 'export const shipped = true;\n');
   const sourceLanding = publish(f.source, 'Verified source stage');
   runner.inspect('completed', source, sourceLanding);
+  await runner.run({ reconcileCampaign: true });
+  assert.equal(f.store().read().jobs[2].verifiedLanding.commit, sourceLanding.commit);
+
+  git(f.source, 'revert', '--no-edit', sourceLanding.commit);
+  git(f.source, 'push', 'origin', 'HEAD:refs/heads/main');
+  const sourceUndone = await runner.run();
+  assert.match(sourceUndone.repositories[0].projects[0].reason, /Landed source paths changed or were undone.*app.mjs/);
+  assert.equal(runner.starts.length, 3, 'a reverted source landing cannot advance the tracker');
+  await runner.run({ retryBlocked: true });
+  const sourceRetry = runner.starts[3];
+  assert.equal(sourceRetry.cwd, f.source);
+  assert.equal(sourceRetry.assignment.stage, 'source');
+  assert.equal(sourceRetry.assignment.docsLanding.commit, restored.commit);
+  assert.equal(f.store().read().jobs[3].claimKey, held.claimKey);
+
+  appendFileSync(path.join(f.source, 'app.mjs'), 'export const shipped = true;\n');
+  const newSourceLanding = publish(f.source, 'Verified source retry');
+  runner.inspect('completed', sourceRetry, newSourceLanding);
   await runner.run();
-  const tracker = runner.starts[3];
+  const tracker = runner.starts[4];
   assert.equal(tracker.cwd, f.docs);
   assert.equal(tracker.assignment.stage, 'tracker');
-  assert.deepEqual(tracker.assignment.readOnly, [{ path: f.source, commit: sourceLanding.commit }]);
-  assert.match(tracker.brief, new RegExp(sourceLanding.commit));
-  assert.equal(f.store().read().jobs[2].verifiedLanding.commit, sourceLanding.commit);
+  assert.deepEqual(tracker.assignment.readOnly, [{ path: f.source, commit: newSourceLanding.commit }]);
+  assert.match(tracker.brief, new RegExp(newSourceLanding.commit));
+  assert.equal(f.store().read().jobs[3].verifiedLanding.commit, newSourceLanding.commit);
 });
 
 test('a remote commit that changed source is insufficient evidence for a docs stage', async t => {

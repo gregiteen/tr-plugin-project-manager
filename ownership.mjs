@@ -217,39 +217,41 @@ export function requireRemoteBase(owner) {
 
 export function verifyStageLanding(assignment, landings) {
   const { checkout: owner, writePaths } = assignment;
-  if (!sameOwner(checkout(owner.path), owner)) throw new Error(`Docs landing owner changed at ${owner.path}.`);
-  if (!landings?.length) throw new Error(`The parent supplied no authoritative docs landing for ${owner.path}.`);
+  const source = assignment.stage === 'source';
+  const stage = source ? 'source' : 'docs';
+  if (!sameOwner(checkout(owner.path), owner)) throw new Error(`The ${stage} landing owner changed at ${owner.path}.`);
+  if (!landings?.length) throw new Error(`The parent supplied no authoritative ${stage} landing for ${owner.path}.`);
   const remote = remoteHead(owner);
   const commits = new Set();
   for (const landing of landings) {
     if (landing?.verified !== true || landing.remote !== 'origin' || landing.branch !== remote.ref ||
         !/^(?:[a-f\d]{40}|[a-f\d]{64})$/.test(landing.commit) || landing.commit === owner.base) {
-      throw new Error(`The parent did not verify a changed docs landing on origin/${remote.ref} in ${owner.path}.`);
+      throw new Error(`The parent did not verify a changed ${stage} landing on origin/${remote.ref} in ${owner.path}.`);
     }
     git(owner.path, ['merge-base', '--is-ancestor', owner.base, landing.commit]);
-    if (git(owner.path, ['merge-base', '--is-ancestor', landing.commit, remote.commit], { absent: true }) === null) {
-      throw undone(owner, writePaths);
-    }
     commits.add(landing.commit);
   }
   const commit = [...commits].find(candidate => [...commits].every(prior => {
     return git(owner.path, ['merge-base', '--is-ancestor', prior, candidate], { absent: true }) !== null;
   }));
-  if (!commit) throw new Error(`The docs landing commits do not form one history in ${owner.path}.`);
+  if (!commit) throw new Error(`The ${stage} landing commits do not form one history in ${owner.path}.`);
   const changes = git(owner.path, ['diff', '--name-only', '--no-renames', '-z', owner.base, commit]).split('\0').filter(Boolean);
-  const outside = file => assignment.stage === 'source'
+  const outside = file => source
     ? assignment.split && (file === planLocation || file.startsWith(`${planLocation}/`))
     : !writePaths.some(folder => file.startsWith(`${folder}/`));
   if (!changes.length || changes.some(outside)) {
-    throw new Error(`Docs landing changes paths outside its approved project folders in ${owner.path}.`);
+    throw new Error(`The ${stage} landing changes paths outside its approved project folders in ${owner.path}.`);
   }
-  if (assignment.stage !== 'source' && git(owner.path, ['diff', '--name-only', '-z', commit, remote.commit, '--', ...writePaths])) {
-    throw undone(owner, writePaths);
+  const paths = source ? changes : writePaths;
+  if (git(owner.path, ['merge-base', '--is-ancestor', commit, remote.commit], { absent: true }) === null ||
+      git(owner.path, ['diff', '--name-only', '-z', commit, remote.commit, '--', ...paths])) {
+    throw undone(owner, paths, stage);
   }
   return { commit, branch: remote.ref, remote: owner.remote };
 }
 
-function undone(owner, paths) {
-  return Object.assign(new Error(`Landed plan inputs changed or were undone in ${owner.path}: ${paths.join(', ')}. Review the owner's current plan, then retry the docs stage explicitly.`),
-    { code: 'plan-undone' });
+function undone(owner, paths, stage) {
+  const subject = stage === 'source' ? 'source paths' : 'plan inputs';
+  return Object.assign(new Error(`Landed ${subject} changed or were undone in ${owner.path}: ${paths.join(', ')}. Review the changes, then retry the ${stage} stage explicitly.`),
+    { code: 'stage-undone' });
 }
