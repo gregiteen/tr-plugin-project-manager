@@ -18,6 +18,10 @@ Use the installed Mesh runtime to warm cold identity before checking placement. 
 
 A scoped pass checks reserved parents in the canonical repositories selected by its current or saved scope, including sibling projects. An unscoped pass checks all reserved parents. The owner reads a bounded group of independent receipts concurrently and commits observed changes together before selecting work. When a pass is interrupted, the next pass takes over the ledger with every persisted claim intact.
 
+## Terminal pre-admission cancellation follow-up — 2026-12-06
+
+Receipt inspection validates that watch returned the exact orchestration ID before interpreting state. An admitted orchestration parent remains authoritative through the existing parent outcome mapping. Without a parent, a terminal cancellation is authoritative only when the watched job is finished, the watch state is `cancelled`, and its result marks `cancelled: true`; this handles cancellations before host admission creates a parent. Evaluate this before consulting historical exact-job output, whose hold/error fields can describe an earlier state. A live/queued hold remains waiting. This transition releases the existing claim through ordinary reconciliation only; it does not reset the ledger or start the cancelled receipt again.
+
 
 ## Capacity verification follow-up — 2026-12-04
 

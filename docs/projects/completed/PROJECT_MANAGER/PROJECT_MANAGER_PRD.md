@@ -24,6 +24,14 @@
 
 Provide an explicit Project Manager operation that runs the configured fast tier for an exact registered project on a selected current Mesh node and returns the Code Quality receipt and verdict.
 
+## Terminal pre-admission cancellation follow-up — 2026-12-06
+
+- When an exact background orchestration receipt has a confirmed terminal cancellation in Metaharness watch, Project Manager releases its assignment even when no orchestration parent was admitted.
+- A cancellation is confirmed only by the exact watched orchestration ID, a finished job, cancelled terminal state, and a cancellation result. Historical capacity text must not override that terminal outcome.
+- A live or queued capacity hold remains waiting and retains the repository assignment.
+- Reconciliation must not reset portfolio state, retry, or restart a cancelled receipt.
+- Verify the subsequent scoped one-shot run against a changed project revision with Metaharness start mocked, proving the newly eligible revision is selectable without submitting a job.
+
 ## Docs-first assignments — 2026-12-04
 
 Every assignment runs three ordered phases: analyze the owning code and the project docs, improve the docs and land them, then work. A worker must not skip, merge or reorder them, and stops with a blocker if analysis or the docs update cannot finish. See `docs/projects/completed/PM_DOCS_FIRST`.

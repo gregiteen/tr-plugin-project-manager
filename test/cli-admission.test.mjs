@@ -245,6 +245,43 @@ test('native scheduled reconciliation settles existing receipts while dispatch i
   assert.equal(okay(await f.call(['status', '--repo', 'alpha'])).repositories[0].projects[0].status, 'canceled');
 });
 
+test('native scoped one-shot releases a terminal pre-admission cancellation for a changed revision', async t => {
+  const f = fixture(t);
+  const project = f.create('alpha', 'VIBEBRAIN_REMOTE', checkoutId);
+  await f.place();
+  const original = okay(await f.call(['status', '--repo', 'alpha', '--project', 'VIBEBRAIN_REMOTE']))
+    .repositories[0].projects[0];
+  const id = 'cancelled-before-admission';
+  const title = 'VibeBrain Remote: Project Manager assignment';
+  f.store.write({ ...initialState(), jobs: [{ id, title, project: original.id,
+    claimKey: JSON.stringify([checkoutId, 'VIBEBRAIN_REMOTE']), repo: project.repo,
+    revision: original.revision, state: 'waiting', reason: 'Held for host capacity',
+    startedAt: '2026-12-04T20:12:55Z' }] });
+  fs.appendFileSync(path.join(project.folder, 'PRD.md'), '\nChanged revision makes the assignment eligible.');
+  const changed = okay(await f.call(['status', '--repo', 'alpha', '--project', 'VIBEBRAIN_REMOTE']))
+    .repositories[0].projects[0];
+  assert.notEqual(changed.revision, original.revision);
+  f.putReceipts({ [id]: {
+    record: { job: id, operation: 'orchestrate', title },
+    result: { ok: false, queued: true, failureKind: 'host-capacity', error: 'Historical capacity hold' },
+    watch: { ok: true, job: { id, operation: 'orchestrate', finished: true },
+      status: { state: 'cancelled', result: { ok: false, cancelled: true, error: 'Historical capacity hold' } },
+      hostAdmission: { id, status: 'cancelled' } },
+  } });
+
+  const result = okay(await f.call(['run', '--repo', 'alpha', '--project', 'VIBEBRAIN_REMOTE', '--execute', '--once']));
+  const state = f.state();
+  assert.deepEqual(f.watches(), [id]);
+  assert.equal(f.starts().length, 1, 'the fixture captures an eligible new dispatch without contacting Metaharness');
+  assert.equal(state.jobs.length, 2, 'reconciliation preserves the cancelled record and appends a new revision claim');
+  assert.equal(state.jobs[0].id, id);
+  assert.equal(state.jobs[0].state, 'cancelled');
+  assert.ok(state.jobs[0].settledAt);
+  assert.equal(state.jobs[1].revision, changed.revision);
+  assert.notEqual(state.jobs[1].id, id);
+  assert.equal(result.repositories[0].projects[0].job.id, f.starts()[0].id);
+});
+
 test('native foreground and daemon commands race the same SSSS version and start exactly one parent', async t => {
   const f = fixture(t);
   f.create('alpha', 'CARD', checkoutId);

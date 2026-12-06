@@ -23,3 +23,10 @@
 ## Capacity verification follow-up — 2026-12-04
 
 Add the owner command and cover scope, node validation, successful and failed receipts. Use it on the paired capacity integration's registered owner projects in separate sequential invocations on the Mac mini and record the results.
+
+## Terminal pre-admission cancellation follow-up — 2026-12-06
+
+1. Add regression coverage for exact, finished watch cancellation without a parent and stale historical capacity text; retain waiting behavior for live/queued capacity holds and reject incomplete cancellation evidence.
+2. Update `metaharness.mjs` to recognize only a confirmed terminal cancellation for the exact orchestration before historical result fallback.
+3. Exercise a scoped `run --execute --once` against a changed `VIBEBRAIN_REMOTE` revision with Metaharness start mocked. Confirm the cleared old claim makes that revision eligible and no external job is submitted.
+4. Record focused test output and the scoped run result in the tracker. Preserve all existing portfolio state and do not restart the cancelled receipt.

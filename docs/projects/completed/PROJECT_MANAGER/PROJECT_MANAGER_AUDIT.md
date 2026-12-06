@@ -90,3 +90,11 @@ The Project Manager ledger recorded all six overlapping `HERMES_CARD` parents as
 ## Capacity verification follow-up — 2026-12-04
 
 Audit Status: Complete for direct verification. `cli.mjs` offers read-only plan and status plus managed execution and reconciliation. The managed path in `metaharness.mjs` always starts an orchestration with full gates. It cannot coordinate focused owner checks for work explicitly assigned to the current session.
+
+## Terminal pre-admission cancellation follow-up — 2026-12-06
+
+The current checkout is `tr-plugin-project-manager` 0.2.1. A scoped `run --execute --once` for `VIBEBRAIN_REMOTE` at 2026-12-06T07:42:51Z remained waiting on receipt `mx9f7oa9-71a107bb`. A live read-only `total-recall meta-harness watch mx9f7oa9-71a107bb --json` confirms the exact job is finished and cancelled, with `status.result.cancelled: true`, cancelled host admission, and no orchestration parent. The old host-capacity error remains in the result. `metaharness.mjs` checks live and queued states, then falls back to `exactJob`; it does not honor this terminal watch cancellation first. The current focused parent test passes but does not cover a terminal pre-admission cancellation.
+
+| ID | Finding | Required outcome |
+| --- | --- | --- |
+| A-013 | A confirmed terminal cancellation without an orchestration parent is hidden by a historical host-capacity hold in the exact job result, so the repository assignment remains reserved. | Release only an exact, confirmed terminal cancellation. Keep live capacity holds waiting, preserve the portfolio ledger, and do not restart the cancelled receipt. Prove the behavior with focused adapter tests and a scoped one-shot run against a changed revision without dispatching a Metaharness job. |

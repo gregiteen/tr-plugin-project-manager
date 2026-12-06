@@ -73,6 +73,10 @@ export function metaharnessClient(projectRoot = process.cwd()) {
         return { state: 'waiting', reason: 'Metaharness did not confirm the exact parent receipt.' };
       }
       if (parent) return parentOutcome(parent, progress);
+      if (progress.job.finished === true && progress.status?.state === 'cancelled'
+        && progress.status.result?.cancelled === true) {
+        return { state: 'cancelled', reason: 'Metaharness cancelled the parent.' };
+      }
       if (waitingOnOperator(progress)) return { state: 'waiting', reason: 'Metaharness is waiting for operator input.' };
       if (progress.status?.state === 'stalled') return { state: 'waiting', reason: 'Metaharness reports a stalled job.' };
       if (progress.status?.state === 'running') return { state: 'running' };

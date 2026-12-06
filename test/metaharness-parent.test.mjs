@@ -56,6 +56,22 @@ test('Project Manager follows the durable original parent after the historical a
     assert.deepEqual(await client.inspect(id), answer);
     assert.deepEqual(fixture.calls.at(-1), { subcommand: 'watch', args: [id, '--tail', '1', '--json'] });
   }
+  fixture.progress = { ok: true, job: { id, operation: 'orchestrate', finished: true },
+    status: { state: 'cancelled', result: { cancelled: true, error: 'Historical host-capacity hold' } },
+    hostAdmission: { id, status: 'cancelled' } };
+  fixture.historical = { ...historical, result: { ok: false, queued: true, error: 'Historical host-capacity hold' } };
+  assert.deepEqual(await client.inspect(id), { state: 'cancelled', reason: 'Metaharness cancelled the parent.' });
+
+  fixture.progress = { ok: true, job: { id, operation: 'orchestrate', finished: false },
+    status: { state: 'waiting', result: { queued: true, error: 'Current host-capacity hold' } },
+    hostAdmission: { id, status: 'queued' } };
+  assert.deepEqual(await client.inspect(id), { state: 'waiting', reason: 'Current host-capacity hold' });
+
+  fixture.progress = { ok: true, job: { id, operation: 'orchestrate', finished: false },
+    status: { state: 'cancelled', result: { cancelled: true, error: 'Cancellation is not terminal yet' } } };
+  fixture.historical = { ...historical, result: { ok: false, queued: true, error: 'Historical live hold' } };
+  assert.deepEqual(await client.inspect(id), { state: 'waiting', reason: 'Historical live hold' });
+
   fixture.progress = { ok: false, error: 'No recorded job events' };
   await assert.rejects(client.inspect(id), /No recorded job events/);
 

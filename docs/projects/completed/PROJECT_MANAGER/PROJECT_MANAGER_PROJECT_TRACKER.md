@@ -28,6 +28,13 @@
 - [x] Implement atomic project claims, placement enforcement, and parent reconciliation.
 - [x] Verify the native CLI and Mac mini gates and record rollout requirements.
 
+## December 6 terminal pre-admission cancellation fix
+
+- [x] Record the exact terminal cancellation defect and acceptance criteria in the five project documents.
+- [x] Honor confirmed terminal cancellation for an exact orchestration watch with no parent; preserve holds on live jobs.
+- [x] Verify a scoped one-shot run against a changed revision with Metaharness dispatch mocked.
+- [x] Record focused verification and preserve portfolio state without restarting the cancelled receipt.
+
 ### Rollout requirements
 
 - Use the Mac mini's existing selected-node placement. The command to establish that placement is `total-recall automations place project-manager --node macmini.mesh.ultrachat.app --task reconcile`. Verify the exact hostname in `automations list`. Placement alone leaves the daemon idle.
@@ -58,3 +65,10 @@
 | 2026-12-04T13:35Z | Codex | Ran the new native verify command on the selected Mac mini for Metaharness, then System Monitor | Both joined fast gates passed with exit 0 | Code Quality receipts 12ccf9d5-50cf-4da2-bba2-0de0781d6cca and 50fbdcde-88ca-4792-9c22-072856be5c90. Four targeted Project Manager tests passed. No orchestration was started. |
 
 | 2026-12-04T13:43Z | Codex | Used the installed verify command on three clean registered checkouts | The Mac mini passed the Metaharness, System Monitor and Project Manager fast gates sequentially with exit 0. | Code Quality receipts `d1153a3d-32eb-4298-bab4-38c5393c2752`, `7790f7db-584e-4e87-b06f-7e2da0faf223` and `355b9b81-0b82-44aa-bcd1-e244c774a56e`. The new Project Manager command ran from `7bf64472219c4a09f10fe7e0f3d996be385fe670`. |
+
+| Timestamp (UTC) | Agent | Action | Result and evidence |
+| --- | --- | --- | --- |
+| 2026-12-06T08:01:37Z | Codex | Reopened the completed `PROJECT_MANAGER` master into `docs/projects/in-progress/` after inspecting its five documents. Read OpenWiki context, which reported stale freshness and no indexed evidence; read the exact Metaharness receipt and ran the existing focused parent test. | Exact job `mx9f7oa9-71a107bb` reports `finished: true`, `state: cancelled`, `result.cancelled: true`, host admission cancelled, and no parent, while retaining the historical host-capacity error. Existing `node --test test/metaharness-parent.test.mjs` passed 1/1 but lacks the no-parent terminal watch case. |
+| 2026-12-06T08:01:37Z | Codex | Recorded finding A-013, acceptance criteria, implementation plan and tracker tasks across the reopened five-file project before source changes. | The planned fix checks exact terminal cancellation before stale result fallback, preserves live holds, and tests the scoped one-shot run with Metaharness dispatch mocked. No portfolio state or cancelled job was changed. |
+| 2026-12-06T08:05:24Z | Codex | Updated `metaharness.mjs` to honor finished exact-watch cancellations before historical result fallback. Added adapter cases for terminal cancellation, live capacity holds, and incomplete cancellation; added a native scoped one-shot CLI fixture for changed-revision eligibility. | `node --test test/metaharness-parent.test.mjs test/cli-admission.test.mjs` exited 0: 8 passed with zero test failures. The scoped fixture watched only the original ID, preserved it as settled `cancelled`, and observed one mock dispatch for the changed revision. The mock did not contact Metaharness; no real portfolio state was changed and the cancelled job was not restarted. `total-recall project-manager status --checkout . --project PROJECT_MANAGER` read the reopened suite as ready. |
+| 2026-12-06T08:06:52Z | Codex | Moved the fully verified Project Manager suite from `docs/projects/in-progress/` back to `docs/projects/completed/`. | All follow-up tasks are checked off and the focused adapter plus native scoped CLI tests passed. The suite is filed completed; no live portfolio state or Metaharness job was changed. |
