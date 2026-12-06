@@ -224,6 +224,27 @@ test('native reconcile stays idle without a campaign before and after placement'
   assert.deepEqual(f.starts(), []);
 });
 
+test('native scheduled reconciliation settles existing receipts while dispatch is paused', async t => {
+  const f = fixture(t);
+  const project = f.create('alpha', 'CARD', checkoutId);
+  f.create('beta', 'READY');
+  await f.place();
+  const status = okay(await f.call(['status', '--repo', 'alpha']));
+  const { revision } = status.repositories[0].projects[0];
+  f.state();
+  f.store.write({ ...initialState(), jobs: [{ id: 'existing', project: project.identity, revision,
+    repo: project.repo, state: 'waiting', startedAt: '2026-12-05T09:00:00Z' }] });
+  f.putReceipts({ existing: receipt('existing', { parent: 'cancelled' }) });
+  assert.deepEqual(okay(await f.scheduledReconcile()), { ok: true, status: 'reconciled', campaign: null });
+  assert.deepEqual(f.watches(), ['existing']);
+  assert.deepEqual(f.starts(), []);
+  const saved = f.state();
+  assert.ok(saved.jobs[0].settledAt);
+  assert.equal(saved.blockers[0].code, 'canceled');
+  assert.equal(saved.campaign, null);
+  assert.equal(okay(await f.call(['status', '--repo', 'alpha'])).repositories[0].projects[0].status, 'canceled');
+});
+
 test('native foreground and daemon commands race the same SSSS version and start exactly one parent', async t => {
   const f = fixture(t);
   f.create('alpha', 'CARD', checkoutId);

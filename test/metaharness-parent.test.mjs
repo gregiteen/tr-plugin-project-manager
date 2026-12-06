@@ -11,6 +11,9 @@ test('Project Manager follows the durable original parent after the historical a
   const id = 'original-parent';
   fs.mkdirSync(core, { recursive: true });
   fs.writeFileSync(path.join(core, 'plugin-loader.mjs'), 'export const getPlugin = () => ({ valid: true });');
+  fs.writeFileSync(path.join(core, 'plugin-state.mjs'), `
+    export const pluginExecutionEnabled = () => globalThis.projectManagerParentFixture.enabled;
+  `);
   fs.writeFileSync(path.join(core, 'plugin-runner.mjs'), `
     export function runPluginCommand(_owner, { subcommand, args }) {
       globalThis.projectManagerParentFixture.calls.push({ subcommand, args });
@@ -34,8 +37,11 @@ test('Project Manager follows the durable original parent after the historical a
   const { metaharnessClient } = await import('../metaharness.mjs');
   const client = metaharnessClient(root);
   const historical = { record: { operation: 'orchestrate' }, result: { ok: false, queued: true, error: 'First attempt' } };
-  const fixture = { historical, calls: [] };
+  const fixture = { historical, calls: [], enabled: false };
   globalThis.projectManagerParentFixture = fixture;
+  assert.equal(client.availability().state, 'disabled');
+  fixture.enabled = true;
+  assert.equal(client.availability().state, 'enabled');
 
   for (const [progress, answer] of [
     [{ orchestration: { id, status: 'running' } }, { state: 'running' }],

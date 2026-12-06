@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync 
 import os from 'node:os';
 import path from 'node:path';
 import { discoverPortfolio } from '../portfolio.mjs';
-import { initialState, runPortfolio } from '../coordinator.mjs';
+import { initialState, portfolioReport, runPortfolio } from '../coordinator.mjs';
 import { PluginStateStore } from 'total-recall-brain/src/core/plugin-state-store.mjs';
 
 const verification = [
@@ -60,9 +60,60 @@ test('reads real project suites, ignores fenced examples and preserves completed
   assert.deepEqual(projects.ACTIVE.tasks, { total: 1, done: 0, pending: 1, next: 'Real task' });
   assert.equal(projects.COMPLETE.state, 'complete');
   assert.equal(projects.UNCERTAIN.state, 'blocked');
+  assert.equal(projects.UNCERTAIN.issue, 'needs-verification');
   assert.equal(projects.HELD.state, 'blocked');
+  assert.equal(projects.HELD.issue, 'on-hold');
   assert.equal(projects.LINKED.state, 'blocked');
+  assert.equal(projects.LINKED.issue, 'invalid-folder');
   assert.equal(projects.ARCHIVED, undefined);
+});
+
+test('display separates completed projects, waiting jobs, cancellations and missing evidence', t => {
+  const data = fixture(t);
+  data.create('app', 'DONE', 'completed', verification);
+  data.create('app', 'UNCERTAIN', 'completed', verification.replace('Tests passed', 'Tests failed'));
+  data.create('app', 'OPEN');
+  data.create('app', 'CANCELED');
+  const repositories = data.discover();
+  const [source] = repositories;
+  const project = name => source.projects.find(item => item.name === name);
+  const state = { ...initialState(), jobs: [
+    { project: project('DONE').id, id: 'old', state: 'waiting' },
+    { project: project('OPEN').id, id: 'open', state: 'running' },
+    { project: project('CANCELED').id, id: 'canceled', state: 'cancelled', settledAt: '2026-12-05' },
+  ], blockers: [{ project: project('CANCELED').id, revision: project('CANCELED').revision, reason: 'Metaharness cancelled the parent.' }] };
+  const report = portfolioReport(repositories, state, { execution: { state: 'disabled' } });
+  const rows = Object.fromEntries(report.repositories[0].projects.map(item => [item.name, item]));
+  assert.equal(report.totals.running, 2, 'existing routing counts remain compatible');
+  assert.equal(rows.DONE.status, 'complete');
+  assert.equal(rows.DONE.job.state, 'waiting');
+  assert.equal(rows.OPEN.status, 'waiting');
+  assert.equal(rows.OPEN.job.state, 'running', 'the original observation is preserved');
+  assert.equal(rows.UNCERTAIN.status, 'needs-verification');
+  assert.equal(rows.CANCELED.status, 'canceled');
+  assert.equal(report.statusCounts.reduce((sum, row) => sum + row.count, 0), 4);
+  assert.equal(report.statusCounts.find(row => row.status === 'running').count, 0);
+  assert.deepEqual(report.jobCounts, { running: 0, waiting: 2, dispatching: 0 });
+});
+
+test('a disabled execution dependency leaves unresolved jobs and campaign state intact', async t => {
+  const data = fixture(t);
+  data.create('app', 'WORK');
+  const [{ projects: [project] }] = data.discover();
+  const store = stateStore();
+  const execution = { state: 'disabled', reason: 'Paused for maintenance' };
+  const campaign = { scope: { repo: 'app' }, startedAt: '2026-12-05' };
+  const initial = { ...initialState(), campaign,
+    jobs: [{ project: project.id, revision: project.revision, state: 'running', id: 'existing' }] };
+  store.write(initial);
+  const options = { discover: data.discover, store, metaharness: {
+    availability: () => execution,
+    async inspect() { assert.fail('receipt reads are unavailable'); },
+    async start() { assert.fail('dispatch is unavailable'); },
+  } };
+  assert.deepEqual(await runPortfolio({ ...options, singlePass: true, reconcileCampaign: true }), { idle: true, campaign, execution });
+  assert.equal((await runPortfolio({ ...options, singlePass: true, retryBlocked: true })).execution, execution);
+  assert.deepEqual(store.read(), initial);
 });
 
 test('resumes an existing job and keeps dispatching through partial and cross-repo progress', async (t) => {

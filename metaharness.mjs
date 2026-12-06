@@ -1,7 +1,7 @@
 import { hostCore } from './host.mjs';
 
-const [{ getPlugin }, { runPluginCommand }, { loadPluginModule }] = await Promise.all([
-  hostCore('plugin-loader'), hostCore('plugin-runner'), hostCore('plugin-runtime'),
+const [{ getPlugin }, { runPluginCommand }, { loadPluginModule }, { pluginExecutionEnabled }] = await Promise.all([
+  hostCore('plugin-loader'), hostCore('plugin-runner'), hostCore('plugin-runtime'), hostCore('plugin-state'),
 ]);
 
 function parseReply(reply) {
@@ -40,6 +40,14 @@ export function metaharnessClient(projectRoot = process.cwd()) {
   }
 
   return {
+    availability(cwd = projectRoot) {
+      const plugin = getPlugin('meta-harness', cwd);
+      if (!plugin?.valid) return { state: 'unavailable', reason: 'Metaharness is missing or invalid.' };
+      if (!pluginExecutionEnabled(plugin, { projectRoot: cwd })) {
+        return { state: 'disabled', reason: 'Metaharness is disabled. Job results refresh when it is enabled.' };
+      }
+      return { state: 'enabled' };
+    },
     async start(repo, brief, title) {
       const result = await command('orchestrate', [brief, '--title', title, '--cwd', repo.path,
         '--execute', '--background', '--gate', '--tier', 'full', '--auto-review'], repo.path);

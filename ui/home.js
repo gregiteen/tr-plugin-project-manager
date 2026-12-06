@@ -1,4 +1,4 @@
-const counts = Object.freeze({ ready: 'Ready', running: 'In progress', blocked: 'Blocked', complete: 'Complete' });
+const counts = Object.freeze({ ready: 'Ready', running: 'Running', blocked: 'Blocked', complete: 'Complete' });
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -24,7 +24,7 @@ class ProjectManagerHome extends HTMLElement {
       .controls{margin:18px 0} label{display:flex;align-items:center;gap:8px}
       button,select{min-height:44px;color:inherit;background:var(--color-surface,#142d31);border:1px solid var(--color-border,#416568);border-radius:4px;padding:0 12px;font:inherit}
       button:focus-visible,select:focus-visible{outline:2px solid var(--color-accent,#95d5cb);outline-offset:3px}
-      .totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:18px 0}
+      .totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;margin:18px 0}
       .totals p{padding:12px;background:var(--color-surface,#142d31);border-top:2px solid var(--color-border,#416568)}
       strong{display:block;font-size:22px;color:var(--color-accent,#95d5cb)}
       .muted{color:var(--color-muted,#b3ccc7)}
@@ -34,7 +34,9 @@ class ProjectManagerHome extends HTMLElement {
       @media(max-width:440px){label{align-items:flex-start;flex-direction:column} select{max-width:100%}}
     </style><main>
       <header><h1>Project Manager</h1><button type="button">Refresh</button></header>
+      <p class="execution muted"></p>
       <div class="totals" aria-label="Project counts"></div>
+      <p class="jobs muted" aria-label="Job counts"></p>
       <div class="controls"><label>Repository <select><option value="">All repositories</option></select></label></div>
       <p class="muted" role="status">Loading project status…</p>
       <p role="alert"></p><div class="results"></div>
@@ -44,6 +46,8 @@ class ProjectManagerHome extends HTMLElement {
     this.feedback = root.querySelector('[role="status"]');
     this.alert = root.querySelector('[role="alert"]');
     this.controls = root.querySelector('.totals');
+    this.execution = root.querySelector('.execution');
+    this.jobs = root.querySelector('.jobs');
     this.results = root.querySelector('.results');
     this.refreshButton.addEventListener('click', () => void this.refresh());
     this.filter.addEventListener('change', () => this.renderResults());
@@ -72,6 +76,8 @@ class ProjectManagerHome extends HTMLElement {
     } catch (error) {
       this.report = null;
       this.controls.replaceChildren();
+      this.execution.textContent = '';
+      this.jobs.textContent = '';
       this.results.replaceChildren();
       this.feedback.textContent = '';
       this.alert.textContent = error.message;
@@ -82,12 +88,20 @@ class ProjectManagerHome extends HTMLElement {
 
   renderResults() {
     if (!this.report) return;
-    const totals = Object.entries(counts).map(([state, label]) => {
+    const statusCounts = this.report.statusCounts ?? Object.entries(counts)
+      .map(([state, label]) => ({ label, count: this.report.totals[state] }));
+    const totals = statusCounts.filter(({ count }) => count).map(({ label, count }) => {
       const tile = element('p', null, 'muted');
-      tile.append(element('strong', String(this.report.totals[state])), document.createTextNode(label));
+      tile.append(element('strong', String(count)), document.createTextNode(label));
       return tile;
     });
     this.controls.replaceChildren(...totals);
+    this.execution.textContent = [
+      this.report.campaign ? 'Automatic dispatch scheduled.' : 'Automatic dispatch paused.',
+      this.report.execution?.reason,
+    ].filter(Boolean).join(' ');
+    const jobCounts = Object.entries(this.report.jobCounts ?? {}).filter(([, count]) => count);
+    this.jobs.textContent = jobCounts.map(([state, count]) => `${count} ${count === 1 ? 'job' : 'jobs'} ${state}`).join(' · ');
     const repos = this.report.repositories.filter(repo => this.filter.value ? repo.path === this.filter.value : repo.error || repo.projects.length);
     this.results.replaceChildren(...repos.map(repo => {
       const section = element('section');
@@ -96,9 +110,20 @@ class ProjectManagerHome extends HTMLElement {
       const list = element('ul');
       for (const project of repo.projects) {
         const row = element('li');
-        row.append(element('b', project.name), document.createTextNode(` · ${counts[project.state] ?? project.state}`));
-        if (project.reason || project.tasks?.next) row.append(element('p', project.reason || project.tasks.next, 'muted'));
-        if (project.job?.id) row.append(element('code', project.job.id));
+        const label = project.statusLabel ?? counts[project.state] ?? project.state;
+        row.append(element('b', project.name), document.createTextNode(` · ${label}`));
+        const job = project.job;
+        const reason = project.statusReason || (project.reason !== job?.reason ? project.reason : null) || project.tasks?.next;
+        if (reason) row.append(element('p', reason, 'muted'));
+        if (job) {
+          const phase = job.state === 'cancelled' ? 'canceled' : job.state;
+          const detail = element('p', null, 'muted');
+          detail.append(document.createTextNode(`Job ${phase} (last recorded)`));
+          if (job.id) detail.append(document.createTextNode(' · '), element('code', job.id));
+          const jobReason = job.reason?.replace(/; run total-recall plugin on meta-harness$/, '');
+          if (jobReason && jobReason !== reason) detail.append(document.createTextNode(` · ${jobReason}`));
+          row.append(detail);
+        }
         list.append(row);
       }
       section.append(list);

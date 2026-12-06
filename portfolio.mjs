@@ -104,11 +104,22 @@ function readSuite(folder, name, lane) {
   const scoped = Boolean(bodies.PRD?.trim() || pending.length || (lane !== 'backlog' && bodies.AUDIT?.trim()));
   let state = 'ready';
   let reason = null;
+  let issue = null;
   if (lane === 'completed' && verified) state = 'complete';
-  else if (lane === 'completed') { state = 'blocked'; reason = 'Project is filed as completed. Its docs are missing verification evidence required for automatic confirmation.'; }
-  else if (blocked) { state = 'blocked'; reason = 'Project documents mark this work blocked or on hold.'; }
-  else if (!scoped && !verified) { state = 'blocked'; reason = 'Project documents contain no scoped work.'; }
-  return { folder, name, lane, state, reason, suite, missing, revision, verified,
+  else if (lane === 'completed') {
+    state = 'blocked';
+    issue = 'needs-verification';
+    reason = 'Project is filed as completed. Its docs are missing verification evidence required for automatic confirmation.';
+  } else if (blocked) {
+    state = 'blocked';
+    issue = 'on-hold';
+    reason = 'Project documents mark this work blocked or on hold.';
+  } else if (!scoped && !verified) {
+    state = 'blocked';
+    issue = 'needs-scope';
+    reason = 'Project documents contain no scoped work.';
+  }
+  return { folder, name, lane, state, reason, issue, suite, missing, revision, verified,
     tasks: { total: tasks.length, done: tasks.length - pending.length, pending: pending.length, next: pending[0]?.text ?? null } };
 }
 
@@ -136,7 +147,7 @@ export function discoverPortfolio(registrations, { repo, project } = {}) {
           try {
             row.projects.push(readSuite(folder, entry.name, lane));
           } catch (error) {
-            row.projects.push({ name: entry.name, folder, lane, state: 'blocked', reason: error.message });
+            row.projects.push({ name: entry.name, folder, lane, state: 'blocked', issue: 'invalid-folder', reason: error.message });
           }
         }
       }
@@ -153,6 +164,7 @@ export function discoverPortfolio(registrations, { repo, project } = {}) {
       if (names.has(item.name)) {
         for (const duplicate of row.projects.filter(candidate => candidate.name === item.name)) {
           duplicate.state = 'blocked';
+          duplicate.issue = 'duplicate';
           duplicate.reason = 'Project appears in multiple Kanban lanes. Reconcile the duplicate project folders.';
         }
       }

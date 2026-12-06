@@ -30,15 +30,17 @@ function registered() {
 }
 
 function summary(result) {
-  const { repositories, projects, complete, ready, running, blocked } = result.totals;
-  return `${repositories} repositories, ${projects} projects. ${complete} complete, ${ready} ready, ${running} running, ${blocked} blocked.`;
+  const { repositories, projects } = result.totals;
+  const counts = result.statusCounts.filter(row => row.count).map(row => `${row.count} ${row.label.toLowerCase()}`);
+  return `${repositories} repositories, ${projects} projects.${counts.length ? ` ${counts.join(', ')}.` : ''}`;
 }
 
 function outputReport(result, detailed) {
   if (detailed) return result;
   return { ...result, repositories: result.repositories.map(row => ({
     name: row.name, path: row.path, error: row.error,
-    projects: row.projects.map(({ name, lane, state, reason, tasks, job }) => ({ name, lane, state, reason, tasks, job })),
+    projects: row.projects.map(({ name, lane, state, status, statusLabel, statusReason, reason, tasks, job }) =>
+      ({ name, lane, state, status, statusLabel, statusReason, reason, tasks, job })),
   })) };
 }
 
@@ -104,7 +106,8 @@ export async function run(argv = []) {
         process.off('SIGINT', stop);
       }
       if (result.idle) {
-        console.log(JSON.stringify({ ok: true, status: 'idle', campaign: null }));
+        console.log(JSON.stringify({ ok: true, status: 'idle', campaign: result.campaign ?? null,
+          ...(result.execution ? { execution: result.execution } : {}) }));
         return;
       }
       if (result.busy) {
@@ -112,9 +115,13 @@ export async function run(argv = []) {
         if (subcommand === 'run') process.exitCode = 2;
         return;
       }
+      if (subcommand === 'reconcile' && !result.campaign) {
+        console.log(JSON.stringify({ ok: true, status: 'reconciled', campaign: null }));
+        return;
+      }
     } else {
       const state = store.read(initialState());
-      result = portfolioReport(discover(selected), state, { identify });
+      result = portfolioReport(discover(selected), state, { identify, execution: metaharnessClient().availability() });
       if (subcommand === 'plan' || subcommand === 'run') {
         result.next = eligibleProjects(result, state, identify)
           .map(({ project, repository }) => ({ repository: repository.name, project: project.name, next: project.tasks.next }));
@@ -124,10 +131,15 @@ export async function run(argv = []) {
     if (json) console.log(JSON.stringify(outputReport(result, Boolean(detailScope?.repo || detailScope?.project))));
     else {
       console.log(summary(result));
+      if (result.execution?.reason) console.log(result.execution.reason);
+      const jobs = Object.entries(result.jobCounts).filter(([, count]) => count);
+      if (jobs.length) console.log(jobs.map(([state, count]) => `${count} ${count === 1 ? 'job' : 'jobs'} ${state}`).join(', ') + '.');
       for (const repo of result.repositories) {
         if (repo.error) console.log(`${repo.name} · ${repo.error}`);
-        for (const project of repo.projects.filter(item => item.state !== 'complete')) {
-          console.log(`${repo.name} / ${project.name} · ${project.state}${project.reason || project.tasks?.next ? ` · ${project.reason || project.tasks.next}` : ''}`);
+        for (const project of repo.projects.filter(item => item.status !== 'complete' || item.job)) {
+          const reason = project.statusReason || project.reason || project.tasks?.next;
+          const job = project.job?.id ? ` · Job ${project.job.id} (${project.job.state})` : '';
+          console.log(`${repo.name} / ${project.name} · ${project.statusLabel}${reason ? ` · ${reason}` : ''}${job}`);
         }
       }
     }

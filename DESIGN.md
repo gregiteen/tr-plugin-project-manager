@@ -19,6 +19,6 @@ rounded: { sm: 4px, md: 8px }
 
 # Project Manager
 
-Display status counts above a list of repositories and their documented projects. Keep each project's next task or blocker on the same row as its state and job ID. Put verification issues in the normal reading order.
+Display dispatch and dependency status above project counts and the repository list. Keep each project's next task or verification gap with its status. Show the job ID and last recorded job state on a separate line.
 
 Use charcoal teal surfaces, mint focus outlines, and readable light text. State names carry meaning independently of color. The repository filter and refresh button have visible keyboard focus and a 44-pixel touch target. Stack them on narrow screens. Use a polite status region while loading and an alert for read failures. Avoid animations on refresh.

@@ -38,37 +38,75 @@ const active = job => !job.settledAt && job.state !== 'finished';
 const unchanged = id => id;
 const repositoryKey = projectKey => JSON.parse(projectKey)[0];
 const receiptReadConcurrency = 4;
+const statusLabels = Object.freeze({
+  complete: 'Complete',
+  ready: 'Ready',
+  running: 'Running',
+  waiting: 'Waiting for job result',
+  dispatching: 'Dispatching',
+  'needs-verification': 'Needs verification',
+  'needs-scope': 'Needs scope',
+  canceled: 'Run canceled',
+  'on-hold': 'On hold',
+  duplicate: 'Duplicate project',
+  'invalid-folder': 'Invalid project folder',
+  blocked: 'Blocked',
+});
 
 function belongsTo(record, key, identify) {
   return record.claimKey === key || identify(record.project) === key;
 }
 
+function claimStatus(claim, execution) {
+  if (execution && execution.state !== 'enabled') return 'waiting';
+  return ['running', 'dispatching'].includes(claim.state) ? claim.state : 'waiting';
+}
+
+function displayStatus(project, claim, blocker, job, execution) {
+  if (project.issue || project.state === 'complete') return project.issue || project.state;
+  if (claim) return claimStatus(claim, execution);
+  if (blocker) return blocker.code ?? (job?.state === 'cancelled' ? 'canceled' : 'blocked');
+  return project.state;
+}
+
 export function portfolioReport(repositories, state, options = {}) {
   const identify = options.identify ?? unchanged;
   const totals = { repositories: repositories.length, projects: 0, complete: 0, ready: 0, blocked: 0, running: 0 };
+  const counts = {};
+  const seenClaims = new Set();
   const reports = repositories.map(repository => {
     if (repository.error) totals.blocked++;
     const projects = repository.projects.map(project => {
       const key = identify(project.id);
       const jobs = state.jobs.filter(item => belongsTo(item, key, identify));
       const claims = jobs.filter(active);
+      for (const claim of claims) seenClaims.add(claim);
       const job = claims[0] ?? jobs.at(-1);
       const blocker = state.blockers.find(item => belongsTo(item, key, identify) && item.revision === project.revision);
       const current = claims.length ? 'running'
         : project.state === 'ready' && blocker ? 'blocked' : project.state;
+      const status = displayStatus(project, claims[0], blocker, job, options.execution);
       const ambiguity = claims.length > 1 ? `${claims.length} unresolved attempts. First receipt: ${job.id ?? job.title ?? 'unknown'}.` : null;
+      const reason = ambiguity || (current === 'running' ? job.reason : null) || project.reason || blocker?.reason || null;
       totals.projects++;
       totals[current]++;
-      return { ...project, state: current, job: job ? { id: job.id, state: job.state, reason: job.reason ?? null,
+      counts[status] = (counts[status] ?? 0) + 1;
+      return { ...project, state: current, status, statusLabel: statusLabels[status] ?? status,
+        ...(project.issue && reason !== project.reason ? { statusReason: project.reason } : {}),
+        job: job ? { id: job.id, state: job.state, reason: job.reason ?? null,
         ...(claims.length > 1 ? { ambiguous: true, activeParents: claims.map(claim => ({ id: claim.id, title: claim.title })) } : {}),
       } : null,
-        reason: ambiguity || (current === 'running' ? job.reason : null) || project.reason || blocker?.reason || null };
+        reason };
     });
     return { ...repository, projects };
   });
+  const jobCounts = { running: 0, waiting: 0, dispatching: 0 };
+  for (const claim of seenClaims) jobCounts[claimStatus(claim, options.execution)]++;
   return { plugin: 'project-manager', implemented: ['plan', 'run'], generatedAt: new Date().toISOString(),
     complete: totals.ready === 0 && totals.running === 0 && totals.blocked === 0,
-    totals, repositories: reports, campaign: state.campaign,
+    totals,
+    statusCounts: Object.entries(statusLabels).map(([status, label]) => ({ status, label, count: counts[status] ?? 0 })),
+    jobCounts, execution: options.execution ?? null, repositories: reports, campaign: state.campaign,
     coordinator: state.owner ? { ...state.owner, alive: (options.isAlive ?? alive)(state.owner.pid) } : null };
 }
 
@@ -177,6 +215,7 @@ function recordObservation(attempt, observed, state, targets, identify) {
   const repeated = state.jobs.filter(job => matching(job) && !active(job) && job.startedAt >= (attempt.retryAfter ?? '')).length;
   if ((repeated >= 3 || attempt.state === 'cancelled') && !state.blockers.some(matching)) {
     state.blockers.push({ project: attempt.project, claimKey: key, revision: attempt.revision,
+      code: attempt.state === 'cancelled' ? 'canceled' : 'blocked',
       reason: attempt.reason ?? 'Metaharness finished three runs without verified tracker progress.' });
   }
 }
@@ -207,13 +246,19 @@ export async function runPortfolio({ discover, store, metaharness, wait = delay,
   scope, identify = unchanged, authorize = async () => {} }) {
   const retryAfter = retryBlocked ? new Date().toISOString() : '';
   let selected = scope;
-  const report = state => portfolioReport(discover(selected), state, { isAlive, identify });
+  const execution = cwd => metaharness.availability?.(cwd) ?? { state: 'enabled' };
+  const report = state => portfolioReport(discover(selected), state, { isAlive, identify, execution: execution() });
   do {
-    if (reconcileCampaign && !store.read(initialState()).campaign) return { idle: true };
+    const snapshot = store.read(initialState());
+    if (reconcileCampaign && !snapshot.campaign && !snapshot.jobs.some(active)) return { idle: true };
+    const dependency = execution();
+    if (dependency.state !== 'enabled') {
+      return reconcileCampaign ? { idle: true, campaign: snapshot.campaign, execution: dependency } : report(snapshot);
+    }
     await authorize();
     const owner = { pid: process.pid, startedAt: new Date().toISOString(), token: randomUUID() };
     const admission = changeIdleState(store, isAlive, state => {
-      if (reconcileCampaign && !state.campaign) return false;
+      if (reconcileCampaign && !state.campaign && !state.jobs.some(active)) return false;
       state.owner = owner;
       return true;
     });
@@ -242,9 +287,10 @@ export async function runPortfolio({ discover, store, metaharness, wait = delay,
         const attempts = attemptsInScope(state.jobs, repositories, selected, identify);
         await reconcileAttempts({ attempts, state, targets, identify, metaharness, signal, save, onEvent });
       }
-      if (!signal?.aborted) {
+      if (!signal?.aborted && (!reconcileCampaign || state.campaign)) {
         const current = report(state);
-        const eligible = eligibleProjects(current, state, identify);
+        const eligible = eligibleProjects(current, state, identify)
+          .filter(({ repository }) => execution(repository.path).state === 'enabled');
         const dispatched = new Set();
         for (const next of eligible) {
           const repository = repositoryKey(identify(next.project.id));

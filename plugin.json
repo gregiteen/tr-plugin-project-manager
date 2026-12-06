@@ -2,7 +2,7 @@
   "$schema": "https://github.com/gregiteen/total-recall/blob/main/metadata.plugin.schema.json",
   "id": "project-manager",
   "name": "Project Manager",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Read registered repositories' project docs and coordinate Metaharness runs through verified completion.",
   "license": "MIT",
   "auth": {
@@ -75,7 +75,7 @@
       },
       {
         "name": "reconcile",
-        "description": "Advance the explicitly started background run on its owning node",
+        "description": "Refresh existing job receipts and advance any armed campaign on the selected node",
         "effect": "write",
         "output": "json",
         "terminal_only": true
@@ -96,7 +96,7 @@
   "tasks": [
     {
       "id": "portfolio-reconciliation",
-      "intent": "Advance an explicitly started Project Manager run",
+      "intent": "Refresh Project Manager job receipts and advance any armed campaign",
       "schedule": "* * * * *",
       "command": "reconcile",
       "placement": "selected-node"
