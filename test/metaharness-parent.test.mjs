@@ -58,6 +58,12 @@ test('Project Manager follows the durable original parent after the historical a
       { state: 'blocked', code: 'operator-blocked', reason: 'Authentication failed: invalid API key' }],
     [{ orchestration: { id, status: 'failed', canRetry: false, lastError: 'Fatal config error' } },
       { state: 'blocked', code: 'operator-blocked', reason: 'Fatal config error' }],
+    [{ orchestration: { id, status: 'waiting' }, hostAdmission: { canRetry: false, lastError: 'Host admission rejected permanently' } },
+      { state: 'blocked', code: 'operator-blocked', reason: 'Host admission rejected permanently' }],
+    [{ orchestration: { id, status: 'stalled', lastError: 'Parent stalled on worker' } },
+      { state: 'failed', reason: 'Parent stalled on worker' }],
+    [{ orchestration: { id, status: 'stalled', canRetry: false, lastError: 'Non-retryable stall' } },
+      { state: 'blocked', code: 'operator-blocked', reason: 'Non-retryable stall' }],
     [{ orchestration: { id, status: 'cancelled', lastError: 'Historical refusal' } }, { state: 'cancelled', reason: 'Metaharness cancelled the parent.' }],
     [{ orchestration: { id, status: 'failed', lastError: 'Current failure' } }, { state: 'failed', reason: 'Current failure' }],
     [{ orchestration: { id: 'other-parent', status: 'completed' } }, { state: 'waiting', reason: 'Metaharness did not confirm the exact parent receipt.' }],
@@ -82,6 +88,8 @@ test('Project Manager follows the durable original parent after the historical a
     fixture.historical = { ...historical, result: { ok: false, [flag]: true, error: flag } };
     assert.deepEqual(await client.inspect(id), { state: 'waiting', reason: flag });
   }
+  fixture.historical = { ...historical, result: { ok: false, canRetry: false, error: 'Historical non-retryable failure' } };
+  assert.deepEqual(await client.inspect(id), { state: 'blocked', code: 'operator-blocked', reason: 'Historical non-retryable failure' });
   fixture.historical = { ...historical, result: { ok: true, executed: true } };
   assert.deepEqual(await client.inspect(id), { state: 'finished' });
 });

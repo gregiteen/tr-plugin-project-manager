@@ -18,19 +18,20 @@ const terminalErrorPattern = /\b(auth(?:entication|orization)?\s+(?:failed|error
 function isNonRetryable(parent, progress) {
   return parent?.canRetry === false
     || progress?.status?.canRetry === false
-    || progress?.status?.result?.canRetry === false;
+    || progress?.status?.result?.canRetry === false
+    || progress?.hostAdmission?.canRetry === false;
 }
 
 function isTerminalAuthOrFatal(parent, progress) {
   const kind = String(parent?.failureKind ?? progress?.status?.result?.failureKind ?? '').trim().toLowerCase();
   if (terminalFailureKinds.has(kind)) return true;
-  const message = String(parent?.lastError ?? progress?.status?.result?.error ?? '');
+  const message = String(parent?.lastError ?? progress?.status?.result?.error ?? progress?.hostAdmission?.lastError ?? '');
   if (!message || transientHoldPattern.test(message)) return false;
   return terminalErrorPattern.test(message);
 }
 
 function deadEndOutcome(parent, progress, fallback) {
-  return { state: 'blocked', code: 'operator-blocked', reason: parent?.lastError || progress?.status?.result?.error || fallback };
+  return { state: 'blocked', code: 'operator-blocked', reason: parent?.lastError || progress?.status?.result?.error || progress?.hostAdmission?.lastError || fallback };
 }
 
 function waitingOnOperator(progress) {
@@ -45,6 +46,12 @@ function parentOutcome(parent, progress) {
       return deadEndOutcome(parent, progress, 'Metaharness failed with a non-retryable error requiring operator action.');
     }
     return { state: 'failed', reason: parent.lastError || 'Metaharness could not complete the parent.' };
+  }
+  if (parent.status === 'stalled' || progress.status?.state === 'stalled') {
+    if (isNonRetryable(parent, progress) || isTerminalAuthOrFatal(parent, progress)) {
+      return deadEndOutcome(parent, progress, 'Metaharness parent stalled with a non-retryable error requiring operator action.');
+    }
+    return { state: 'failed', reason: parent.lastError || progress.status?.result?.error || 'Metaharness reports a stalled parent.' };
   }
   if (parent.status === 'running' && !waitingOnOperator(progress)) return { state: 'running' };
   if (isNonRetryable(parent, progress)) {
@@ -133,6 +140,9 @@ export function metaharnessClient(projectRoot = process.cwd()) {
         return { state: 'waiting', reason: result.error || 'Metaharness is waiting for capacity, landing, or review.' };
       }
       if (result.ok && result.executed === true) return { state: 'finished' };
+      if (result.canRetry === false || isTerminalAuthOrFatal(null, { status: { result } })) {
+        return deadEndOutcome(null, { status: { result } }, 'Metaharness failed with a non-retryable error requiring operator action.');
+      }
       const reason = result.error || result.subtasks?.find(task => !task.ok)?.error || 'Metaharness did not produce a verified execution result.';
       return { state: 'failed', reason };
     },
