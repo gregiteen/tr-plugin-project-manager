@@ -198,10 +198,12 @@ function fixture(t) {
   };
 }
 
-function receipt(id, { title = id, parent, result = null, lastError, needsReview = false } = {}) {
+function receipt(id, { title = id, parent, result = null, lastError, needsReview = false, canRetry, failureKind } = {}) {
   const record = { job: id, operation: 'orchestrate', title };
   return { record, result, watch: { ok: true, job: { id, ...record }, status: { state: result ? 'finished' : 'running' },
-    ...(parent ? { orchestration: { id, status: parent, lastError, needsReview } } : {}) } };
+    ...(parent ? { orchestration: { id, status: parent, lastError, needsReview,
+      ...(canRetry !== undefined ? { canRetry } : {}),
+      ...(failureKind !== undefined ? { failureKind } : {}) } } : {}) } };
 }
 
 function okay(result) {
@@ -346,45 +348,81 @@ test('native legacy adoption keeps earlier quota and review parents active behin
   assert.equal(f.starts().length, 2);
 });
 
-test('native scoped run and scheduled reconcile read only selected repositories and their siblings in a 186-row ledger', async t => {
+test('native scoped run reconciles active jobs across all repos while scoping dispatch to selected repo', async t => {
   const f = fixture(t);
   const alpha = f.create('alpha', 'HERMES_CARD', checkoutId);
   const sibling = f.create('alpha-checkout', 'SIBLING', checkoutId);
   const beta = f.create('beta', 'UNRELATED');
-  f.linkAlias('alpha-link', alpha.repo);
   await f.place();
   function legacy(id, name, project) {
     return { id, name, project: project.identity, repo: project.repo, state: 'failed', reason: 'Original legacy mark',
       revision: 'older-tracker', startedAt: '2026-12-04T09:00:00Z' };
   }
-  const card = Array.from({ length: 14 }, (_, index) => legacy(`hermes-${index}`, 'HERMES_CARD', alpha));
+  const card = Array.from({ length: 4 }, (_, index) => legacy(`hermes-${index}`, 'HERMES_CARD', alpha));
   const other = legacy('same-repo', 'SIBLING', sibling);
-  const unrelated = Array.from({ length: 171 }, (_, index) => legacy(`unrelated-${index}`, 'UNRELATED', beta));
+  const unrelated = legacy('unrelated-active', 'UNRELATED', beta);
   const blockers = [{ project: beta.identity, reason: 'Unrelated blocker', revision: 'older-tracker' }];
   f.state();
-  f.store.write({ ...initialState(), jobs: [...card, other, ...unrelated], blockers });
+  f.store.write({ ...initialState(), jobs: [...card, other, unrelated], blockers });
   f.putReceipts(Object.fromEntries([
     ...card.map(({ id }) => [id, receipt(id, { parent: 'completed' })]),
     [other.id, receipt(other.id, { parent: 'waiting', needsReview: true })],
+    [unrelated.id, receipt(unrelated.id, { parent: 'completed' })],
   ]));
 
-  okay(await f.call(['run', '--repo', 'alpha-link', '--project', 'HERMES_CARD', '--execute', '--background']));
-  const watched = [...card, other].map(job => job.id).sort();
+  okay(await f.call(['run', '--repo', 'alpha', '--project', 'HERMES_CARD', '--execute', '--background']));
+  const watched = [...card, other, unrelated].map(job => job.id).sort();
   assert.deepEqual(f.watches().sort(), watched);
   let state = f.state();
-  assert.equal(state.jobs.length, 186);
-  assert.ok(state.jobs.slice(0, 14).every(job => job.settledAt));
-  assert.equal(state.jobs[14].state, 'waiting');
-  assert.deepEqual(state.jobs.slice(15), unrelated);
+  assert.ok(state.jobs.slice(0, 4).every(job => job.settledAt));
+  assert.equal(state.jobs[4].state, 'waiting');
+  assert.ok(state.jobs[5].settledAt, 'active job in out-of-scope beta must still be reconciled and settled');
   assert.deepEqual(state.blockers, blockers);
-  assert.deepEqual(f.starts(), []);
+  assert.deepEqual(f.starts(), [], 'beta must not be dispatched when scoped to alpha, and alpha is held by sibling');
 
   okay(await f.scheduledReconcile());
   assert.deepEqual(f.watches().slice(watched.length), [other.id]);
   state = f.state();
-  assert.deepEqual(state.jobs.slice(15), unrelated);
   assert.deepEqual(state.blockers, blockers);
   assert.deepEqual(f.starts(), []);
+});
+
+test('native multi-repo campaign resists single-repo shrinkage and settles canRetry=false waiting receipts', async t => {
+  const f = fixture(t);
+  const core = f.create('total-recall', 'CORE');
+  const plugin = f.create('tr-plugin-alerts', 'ALERTS');
+  const crm = f.create('gro-crm', 'GRO_LAUNCH');
+  f.create('ultrachat-ai-powered', 'PAUSED');
+  await f.place();
+
+  const crmStatus = okay(await f.call(['status', '--repo', 'gro-crm']));
+  const crmRevision = crmStatus.repositories[0].projects[0].revision;
+  f.state();
+  f.store.write({
+    ...initialState(),
+    jobs: [{ id: 'mxcjwtgs-7ac6ded2', name: 'GRO_LAUNCH', project: crm.identity, repo: crm.repo, revision: crmRevision,
+      state: 'waiting', startedAt: '2026-12-06T00:00:00Z' }],
+  });
+  f.putReceipts({
+    'mxcjwtgs-7ac6ded2': receipt('mxcjwtgs-7ac6ded2', { parent: 'waiting', canRetry: false, lastError: 'Auth expired on worker' }),
+  });
+
+  okay(await f.call(['run', '--repos', 'total-recall,tr-plugin-*', '--exclude-repos', 'ultrachat-ai-powered', '--execute', '--background']));
+  let state = f.state();
+  assert.deepEqual(state.campaign.scope, { repos: ['total-recall', 'tr-plugin-*'], excludeRepos: ['ultrachat-ai-powered'] });
+  assert.deepEqual(f.starts().map(item => item.repo).sort(), [core.repo, plugin.repo].sort());
+  assert.ok(state.jobs[0].settledAt, 'non-retryable waiting job in gro-crm must settle during curated campaign pass');
+  assert.equal(state.blockers[0].code, 'operator-blocked');
+  assert.equal(okay(await f.call(['status', '--repo', 'gro-crm'])).repositories[0].projects[0].status, 'operator-blocked');
+
+  // A subsequent single-repo --background run must NOT clobber or shrink the curated campaign.
+  okay(await f.call(['run', '--repo', 'gro-crm', '--project', 'GRO_LAUNCH', '--execute', '--background']));
+  state = f.state();
+  assert.deepEqual(state.campaign.scope, {
+    repos: ['total-recall', 'tr-plugin-*', 'gro-crm'],
+    excludeRepos: ['ultrachat-ai-powered'],
+  });
+  assert.equal(f.starts().some(item => item.repo.includes('ultrachat-ai-powered')), false);
 });
 
 test('native detached campaign resumes a killed launch and waits through a missing receipt', async t => {

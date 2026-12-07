@@ -10,15 +10,31 @@ import { verifyProject } from './verify.mjs';
 const [{ globalBrainDirFor, readBrainToggles, readRegisteredProjects }, { PluginStateStore }] =
   await Promise.all([hostCore('brain-registry'), hostCore('plugin-state-store')]);
 
-const scope = { repo: { type: 'string' }, project: { type: 'string' }, json: { type: 'boolean' } };
+const scope = {
+  repo: { type: 'string' },
+  repos: { type: 'string', multiple: true },
+  'exclude-repos': { type: 'string', multiple: true },
+  project: { type: 'string' },
+  json: { type: 'boolean' },
+};
 const commands = {
   status: scope,
   plan: scope,
   verify: { ...scope, node: { type: 'string' } },
-  run: { ...scope, execute: { type: 'boolean' }, once: { type: 'boolean' }, background: { type: 'boolean' }, 'retry-blocked': { type: 'boolean' } },
+  run: { ...scope, execute: { type: 'boolean' }, once: { type: 'boolean' }, background: { type: 'boolean' }, 'retry-blocked': { type: 'boolean' }, 'replace-campaign': { type: 'boolean' } },
   reconcile: { json: { type: 'boolean' } },
   stop: { json: { type: 'boolean' } },
 };
+
+function parseRepoList(entries) {
+  if (!entries?.length) return undefined;
+  const list = entries.flatMap(entry => String(entry).split(',')).map(item => item.trim()).filter(Boolean);
+  return list.length ? [...new Set(list)] : undefined;
+}
+
+function isDetailedScope(scopeValue) {
+  return Boolean(scopeValue?.repo || scopeValue?.repos?.length || scopeValue?.excludeRepos?.length || scopeValue?.project);
+}
 
 function registered() {
   const globalBrain = globalBrainDirFor();
@@ -61,12 +77,12 @@ export async function run(argv = []) {
   const json = args.includes('--json');
   try {
     if (args.includes('--help') || subcommand === 'help' || subcommand === '--help') {
-      console.log('Usage: total-recall project-manager <status|plan|verify|run|reconcile|stop> [--json]\nVerify: supply --repo, --project and the sanctioned --node for focused Code Quality gates.\nRun: add --execute to dispatch Metaharness; use --once for one pass or --background for selected-node reconciliation.');
+      console.log('Usage: total-recall project-manager <status|plan|verify|run|reconcile|stop> [--json]\nScope: --repo <name>, --repos <a,b,tr-plugin-*>, --exclude-repos <a,b>, --project <name>.\nVerify: supply --repo, --project and the sanctioned --node for focused Code Quality gates.\nRun: add --execute to dispatch Metaharness; use --once for one pass, --background for selected-node reconciliation, or --replace-campaign to narrow an active campaign.');
       return;
     }
     if (!Object.hasOwn(commands, subcommand)) throw new Error(`Unknown Project Manager command ${subcommand}`);
     const { values } = parseArgs({ args, options: commands[subcommand] });
-    if ((values.once || values.background || values['retry-blocked']) && !values.execute) throw new Error('Pass --execute to change orchestration state');
+    if ((values.once || values.background || values['retry-blocked'] || values['replace-campaign']) && !values.execute) throw new Error('Pass --execute to change orchestration state');
     const store = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'portfolio'), 'project-manager');
     if (subcommand === 'stop') {
       await requireLocalTaskPlacement();
@@ -74,7 +90,14 @@ export async function run(argv = []) {
       console.log(json ? JSON.stringify({ ok: true, campaign: null }) : 'Project Manager background reconciliation is stopped.');
       return;
     }
-    const selected = { repo: values.repo, project: values.project };
+    const repos = parseRepoList(values.repos);
+    const excludeRepos = parseRepoList(values['exclude-repos']);
+    const selected = {
+      ...(values.repo ? { repo: values.repo } : {}),
+      ...(repos ? { repos } : {}),
+      ...(excludeRepos ? { excludeRepos } : {}),
+      ...(values.project ? { project: values.project } : {}),
+    };
     let registrations;
     let identity;
     const registry = () => registrations ??= registered();
@@ -97,7 +120,7 @@ export async function run(argv = []) {
         result = await runPortfolio({ discover, store, metaharness: metaharnessClient(),
           signal: controller.signal, singlePass: subcommand === 'reconcile' || values.once || values.background,
           scope: selected, identify, authorize: requireLocalTaskPlacement, reconcileCampaign: subcommand === 'reconcile',
-          retryBlocked: values['retry-blocked'],
+          retryBlocked: values['retry-blocked'], replaceCampaign: Boolean(values['replace-campaign']),
           campaign: values.background ? { scope: selected, startedAt: new Date().toISOString() } : undefined,
           onEvent: event => { if (!json) console.error(`${event.project} ${event.state}${event.job ? ` · ${event.job}` : ''}`); },
         });
@@ -128,7 +151,7 @@ export async function run(argv = []) {
       }
     }
     const detailScope = subcommand === 'reconcile' ? result.campaign?.scope : selected;
-    if (json) console.log(JSON.stringify(outputReport(result, Boolean(detailScope?.repo || detailScope?.project))));
+    if (json) console.log(JSON.stringify(outputReport(result, isDetailedScope(detailScope))));
     else {
       console.log(summary(result));
       if (result.execution?.reason) console.log(result.execution.reason);

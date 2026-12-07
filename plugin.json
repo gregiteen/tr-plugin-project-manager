@@ -31,6 +31,8 @@
         "output": "json",
         "args": [
           { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
+          { "name": "repos", "flag": "--repos", "label": "Active repository allowlist (comma-separated or glob)", "type": "string" },
+          { "name": "excludeRepos", "flag": "--exclude-repos", "label": "Excluded repositories (comma-separated or glob)", "type": "string" },
           { "name": "project", "flag": "--project", "label": "Project name", "type": "string" }
         ]
       },
@@ -41,6 +43,8 @@
         "output": "json",
         "args": [
           { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
+          { "name": "repos", "flag": "--repos", "label": "Active repository allowlist (comma-separated or glob)", "type": "string" },
+          { "name": "excludeRepos", "flag": "--exclude-repos", "label": "Excluded repositories (comma-separated or glob)", "type": "string" },
           { "name": "project", "flag": "--project", "label": "Project name", "type": "string" }
         ]
       },
@@ -66,11 +70,14 @@
         "cli_timeout_ms": 5400000,
         "args": [
           { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
+          { "name": "repos", "flag": "--repos", "label": "Active repository allowlist (comma-separated or glob)", "type": "string" },
+          { "name": "excludeRepos", "flag": "--exclude-repos", "label": "Excluded repositories (comma-separated or glob)", "type": "string" },
           { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
           { "name": "execute", "flag": "--execute", "label": "Start real Metaharness work", "type": "boolean" },
           { "name": "once", "flag": "--once", "label": "Run a single reconciliation pass", "type": "boolean" },
           { "name": "background", "flag": "--background", "label": "Continue with the selected node's Project Manager task", "type": "boolean" },
-          { "name": "retryBlocked", "flag": "--retry-blocked", "label": "Retry recorded failures", "type": "boolean" }
+          { "name": "retryBlocked", "flag": "--retry-blocked", "label": "Retry recorded failures", "type": "boolean" },
+          { "name": "replaceCampaign", "flag": "--replace-campaign", "label": "Replace an active broader campaign scope", "type": "boolean" }
         ]
       },
       {

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync 
 import os from 'node:os';
 import path from 'node:path';
 import { discoverPortfolio } from '../portfolio.mjs';
-import { initialState, portfolioReport, runPortfolio } from '../coordinator.mjs';
+import { initialState, mergeCampaign, portfolioReport, runPortfolio } from '../coordinator.mjs';
 import { PluginStateStore } from 'total-recall-brain/src/core/plugin-state-store.mjs';
 
 const verification = [
@@ -260,4 +260,136 @@ test('a refused SSSS claim never submits or persists the uncommitted attempt dur
   } }), /Claim write refused/);
   assert.equal(starts, 0);
   assert.deepEqual(native.read(), initialState());
+});
+
+test('discoverPortfolio supports multi-repo allowlists with wildcards and excludeRepos', t => {
+  const data = fixture(t);
+  data.create('total-recall', 'CORE');
+  data.create('gro-crm', 'GRO_LAUNCH');
+  data.create('tr-plugin-project-manager', 'PM');
+  data.create('tr-plugin-alerts', 'ALERTS');
+  data.create('ultrachat-ai-powered', 'PAUSED');
+
+  const curated = discoverPortfolio(data.registrations, {
+    repos: ['total-recall', 'gro-crm', 'tr-plugin-*'],
+    excludeRepos: ['tr-plugin-alerts'],
+  });
+  assert.deepEqual(curated.map(repo => repo.name), ['gro-crm', 'total-recall', 'tr-plugin-project-manager']);
+
+  const withoutInactive = discoverPortfolio(data.registrations, {
+    excludeRepos: ['ultrachat-ai-powered'],
+  });
+  assert.equal(withoutInactive.some(repo => repo.name === 'ultrachat-ai-powered'), false);
+  assert.equal(withoutInactive.length, 4);
+});
+
+test('mergeCampaign never lets a single-repo run clobber or shrink a broader active campaign', () => {
+  const unscoped = { scope: {}, startedAt: '2026-12-06T00:00:00Z' };
+  const single = { scope: { repo: 'gro-crm', project: 'GRO_LAUNCH' }, startedAt: '2026-12-07T00:00:00Z' };
+  assert.deepEqual(mergeCampaign(unscoped, single), unscoped);
+
+  const excluded = { scope: { excludeRepos: ['ultrachat-ai-powered'] }, startedAt: '2026-12-06T00:00:00Z' };
+  assert.deepEqual(mergeCampaign(excluded, single), excluded);
+
+  const allowlist = { scope: { repos: ['total-recall', 'tr-plugin-*'] }, startedAt: '2026-12-06T00:00:00Z' };
+  assert.deepEqual(mergeCampaign(allowlist, { scope: { repo: 'tr-plugin-alerts', project: 'A' }, startedAt: '2026-12-07T00:00:00Z' }), allowlist);
+  assert.deepEqual(mergeCampaign(allowlist, single), {
+    scope: { repos: ['total-recall', 'tr-plugin-*', 'gro-crm'] },
+    startedAt: '2026-12-06T00:00:00Z',
+  });
+
+  assert.deepEqual(mergeCampaign(allowlist, single, { replace: true }), single);
+});
+
+test('non-retryable blocked observation settles immediately, surfaces operator-blocked, and releases the repo lock', async t => {
+  const data = fixture(t);
+  data.create('gro-crm', 'GRO_LAUNCH');
+  const other = data.create('gro-crm', 'GRO_FOLLOWUP');
+  const store = stateStore();
+  const launch = data.discover()[0].projects.find(project => project.name === 'GRO_LAUNCH');
+  store.write({
+    ...initialState(),
+    jobs: [{ id: 'mxcjwtgs-7ac6ded2', project: launch.id, revision: launch.revision, repo: path.dirname(path.dirname(path.dirname(launch.folder))), state: 'waiting', startedAt: '2026-12-06T00:00:00Z' }],
+  });
+  const starts = [];
+  const result = await runPortfolio({
+    discover: scope => discoverPortfolio(data.registrations, scope),
+    store,
+    singlePass: true,
+    metaharness: {
+      async inspect(id) {
+        assert.equal(id, 'mxcjwtgs-7ac6ded2');
+        return { state: 'blocked', code: 'operator-blocked', reason: 'Auth token invalid (canRetry=false)' };
+      },
+      async start(repo) {
+        starts.push(repo.name);
+        return 'followup-job';
+      },
+    },
+  });
+  const saved = store.read();
+  assert.ok(saved.jobs[0].settledAt, 'dead-end waiting receipt must settle immediately');
+  assert.equal(saved.jobs[0].state, 'blocked');
+  assert.equal(saved.blockers[0].code, 'operator-blocked');
+  assert.equal(saved.blockers[0].reason, 'Auth token invalid (canRetry=false)');
+  assert.deepEqual(starts, ['gro-crm'], 'releasing the dead-end lock allows other ready work in the repo to advance');
+  const rows = Object.fromEntries(result.repositories[0].projects.map(project => [project.name, project]));
+  assert.equal(rows.GRO_LAUNCH.status, 'operator-blocked');
+  assert.equal(rows.GRO_LAUNCH.statusLabel, 'Blocked (operator)');
+  assert.equal(rows.GRO_FOLLOWUP.job.id, 'followup-job');
+  assert.ok(other);
+});
+
+test('scoped dispatch still reconciles active jobs across all repos and preserves broader campaign on local completion', async t => {
+  const data = fixture(t);
+  const alpha = data.create('alpha', 'DONE_LOCAL');
+  data.complete(alpha);
+  const beta = data.create('beta', 'ACTIVE_REMOTE');
+  const [{ projects: [betaProject] }] = discoverPortfolio(data.registrations, { repo: 'beta' });
+  const store = stateStore();
+  const broaderCampaign = { scope: { repos: ['alpha', 'beta'] }, startedAt: '2026-12-06T00:00:00Z' };
+  store.write({
+    ...initialState(),
+    campaign: broaderCampaign,
+    jobs: [{ id: 'beta-job', project: betaProject.id, revision: betaProject.revision, repo: path.join(data.root, 'beta'), state: 'running', startedAt: '2026-12-06T00:00:00Z' }],
+  });
+  const inspected = [];
+  const starts = [];
+  await runPortfolio({
+    discover: scope => discoverPortfolio(data.registrations, scope),
+    store,
+    singlePass: true,
+    scope: { repo: 'alpha', project: 'DONE_LOCAL' },
+    campaign: { scope: { repo: 'alpha', project: 'DONE_LOCAL' }, startedAt: '2026-12-07T00:00:00Z' },
+    metaharness: {
+      async inspect(id) {
+        inspected.push(id);
+        data.complete(beta);
+        return { state: 'finished' };
+      },
+      async start(repo) {
+        starts.push(repo.name);
+        return 'unexpected';
+      },
+    },
+  });
+  assert.deepEqual(inspected, ['beta-job'], 'active jobs in out-of-scope repos must still be reconciled');
+  assert.deepEqual(starts, [], 'scoped dispatch must not start out-of-scope repos');
+  assert.ok(store.read().jobs[0].settledAt);
+  // Both alpha and beta are now complete, so campaign clears cleanly; test when beta is still open:
+  const data2 = fixture(t);
+  const a2 = data2.create('alpha', 'DONE_LOCAL');
+  data2.complete(a2);
+  data2.create('beta', 'STILL_OPEN');
+  const store2 = stateStore();
+  store2.write({ ...initialState(), campaign: broaderCampaign });
+  await runPortfolio({
+    discover: scope => discoverPortfolio(data2.registrations, scope),
+    store: store2,
+    singlePass: true,
+    scope: { repo: 'alpha', project: 'DONE_LOCAL' },
+    campaign: { scope: { repo: 'alpha', project: 'DONE_LOCAL' }, startedAt: '2026-12-07T00:00:00Z' },
+    metaharness: { async start() { return 'unexpected'; } },
+  });
+  assert.deepEqual(store2.read().campaign, broaderCampaign, 'completing a narrower single-repo run must not clear a broader active campaign');
 });
