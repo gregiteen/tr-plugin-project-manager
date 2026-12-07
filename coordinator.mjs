@@ -1,8 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 export const initialState = () => ({ version: 1, owner: null, campaign: null, jobs: [], blockers: [] });
+export const EVENT_SCHEMA = 'project-manager.event.v1';
 
 function alive(pid) {
   if (!Number.isInteger(pid) || pid < 1) return false;
@@ -48,10 +49,68 @@ const statusLabels = Object.freeze({
   'needs-scope': 'Needs scope',
   canceled: 'Run canceled',
   'on-hold': 'On hold',
+  'direct-only': 'Direct work only',
   duplicate: 'Duplicate project',
   'invalid-folder': 'Invalid project folder',
   blocked: 'Blocked',
 });
+
+const operatorFailureKinds = new Set(['auth', 'not-ready']);
+const metaharnessFailureKinds = new Set([
+  'quota', 'host-capacity', 'circuit-breaker', 'review-unavailable', 'landing',
+  'lost', 'admission-unavailable', 'peer-admission', 'transport', 'process', 'uncertain-launch',
+]);
+const projectIssues = new Set(['needs-verification', 'needs-scope', 'duplicate', 'invalid-folder']);
+const projectFailureKinds = new Set(['gate', 'agent', 'brief', 'limit', 'model', 'no-progress']);
+
+export function classifyFailureOwnership({ state, issue, code, failureKind, reason, needsReview, waitingOnOperator } = {}) {
+  if (!issue && !code && !failureKind && ['complete', 'ready', 'running', 'finished'].includes(state)) return null;
+  if (issue === 'direct-only' || issue === 'on-hold' || state === 'cancelled' || code === 'canceled'
+    || needsReview === true || waitingOnOperator === true || operatorFailureKinds.has(failureKind)
+    || /\bwaiting for (?:review|operator input)\b/i.test(reason ?? '')) {
+    return 'operator';
+  }
+  if (state === 'dispatching' || state === 'refused' || metaharnessFailureKinds.has(failureKind) || state === 'waiting') {
+    return 'metaharness';
+  }
+  if (projectIssues.has(issue) || projectFailureKinds.has(failureKind) || state === 'failed' || code === 'blocked') {
+    return 'project';
+  }
+  return 'project-manager';
+}
+
+export function incidentIdentity(claimKey, revision, kind) {
+  const scopeHash = createHash('sha256').update(String(claimKey ?? '')).digest('hex').slice(0, 12);
+  const rev = String(revision ?? 'none').slice(0, 8);
+  const suffix = String(kind || 'unknown').replace(/[^a-z0-9-]+/gi, '-').toLowerCase();
+  return `pm:${scopeHash}:${rev}:${suffix}`;
+}
+
+function recordEvent(eventStore, payload) {
+  if (!eventStore?.append) return null;
+  const envelope = {
+    schema: EVENT_SCHEMA,
+    id: randomUUID(),
+    timestamp: new Date().toISOString(),
+    plugin: 'project-manager',
+    node: payload.node ?? null,
+    kind: payload.kind,
+    project: payload.project ?? null,
+    claimKey: payload.claimKey ?? null,
+    repo: payload.repo ?? null,
+    revision: payload.revision ?? null,
+    jobId: payload.jobId ?? null,
+    title: payload.title ?? null,
+    state: payload.state ?? null,
+    priority: payload.priority ?? null,
+    failureKind: payload.failureKind ?? null,
+    failureOwner: payload.failureOwner ?? null,
+    incidentId: payload.incidentId ?? null,
+    reason: payload.reason ?? null,
+  };
+  eventStore.append(envelope);
+  return envelope;
+}
 
 function belongsTo(record, key, identify) {
   return record.claimKey === key || identify(record.project) === key;
@@ -73,6 +132,7 @@ export function portfolioReport(repositories, state, options = {}) {
   const identify = options.identify ?? unchanged;
   const totals = { repositories: repositories.length, projects: 0, complete: 0, ready: 0, blocked: 0, running: 0 };
   const counts = {};
+  const failureOwnership = { operator: 0, metaharness: 0, project: 0, 'project-manager': 0 };
   const seenClaims = new Set();
   const reports = repositories.map(repository => {
     if (repository.error) totals.blocked++;
@@ -88,12 +148,26 @@ export function portfolioReport(repositories, state, options = {}) {
       const status = displayStatus(project, claims[0], blocker, job, options.execution);
       const ambiguity = claims.length > 1 ? `${claims.length} unresolved attempts. First receipt: ${job.id ?? job.title ?? 'unknown'}.` : null;
       const reason = ambiguity || (current === 'running' ? job.reason : null) || project.reason || blocker?.reason || null;
+      const failureKind = status === 'complete' ? null
+        : (blocker?.failureKind ?? (claims[0] ? job?.failureKind : null) ?? project.issue ?? (blocker?.code === 'canceled' ? 'cancelled' : null));
+      const failureOwner = status === 'complete' ? null
+        : (blocker?.failureOwner
+          ?? (claims[0] ? (job?.failureOwner ?? classifyFailureOwnership({ state: status, failureKind, reason })) : null)
+          ?? classifyFailureOwnership({ state: status, issue: project.issue, code: blocker?.code, failureKind, reason }));
+      const incidentId = failureOwner ? (blocker?.incidentId ?? incidentIdentity(key, project.revision, failureKind || status)) : null;
+      if (failureOwner && Object.hasOwn(failureOwnership, failureOwner)) failureOwnership[failureOwner]++;
       totals.projects++;
       totals[current]++;
       counts[status] = (counts[status] ?? 0) + 1;
       return { ...project, state: current, status, statusLabel: statusLabels[status] ?? status,
         ...(project.issue && reason !== project.reason ? { statusReason: project.reason } : {}),
+        ...(failureOwner ? { failureOwner } : {}),
+        ...(failureKind ? { failureKind } : {}),
+        ...(incidentId ? { incidentId } : {}),
         job: job ? { id: job.id, state: job.state, reason: job.reason ?? null,
+        ...(job.priority ? { priority: job.priority } : {}),
+        ...(job.failureKind ? { failureKind: job.failureKind } : {}),
+        ...(job.failureOwner ? { failureOwner: job.failureOwner } : {}),
         ...(claims.length > 1 ? { ambiguous: true, activeParents: claims.map(claim => ({ id: claim.id, title: claim.title })) } : {}),
       } : null,
         reason };
@@ -106,6 +180,7 @@ export function portfolioReport(repositories, state, options = {}) {
     complete: totals.ready === 0 && totals.running === 0 && totals.blocked === 0,
     totals,
     statusCounts: Object.entries(statusLabels).map(([status, label]) => ({ status, label, count: counts[status] ?? 0 })),
+    failureOwnership,
     jobCounts, execution: options.execution ?? null, repositories: reports, campaign: state.campaign,
     coordinator: state.owner ? { ...state.owner, alive: (options.isAlive ?? alive)(state.owner.pid) } : null };
 }
@@ -203,49 +278,115 @@ async function observeAttempt(attempt, metaharness) {
   }
 }
 
-function recordObservation(attempt, observed, state, targets, identify) {
+function recordObservation(attempt, observed, state, targets, identify, { node } = {}) {
   attempt.state = observed.state;
   attempt.reason = observed.reason ?? null;
-  if (!['finished', 'failed', 'cancelled'].includes(observed.state)) return;
+  if (observed.failureKind) attempt.failureKind = observed.failureKind;
+  else if (['running', 'finished'].includes(observed.state)) attempt.failureKind = null;
+  attempt.failureOwner = classifyFailureOwnership({
+    state: attempt.state,
+    failureKind: attempt.failureKind,
+    reason: attempt.reason,
+  });
+  if (!['finished', 'failed', 'cancelled'].includes(observed.state)) return null;
   attempt.settledAt = new Date().toISOString();
   const key = attempt.claimKey ?? identify(attempt.project);
   const current = targets.find(project => belongsTo(attempt, identify(project.id), identify));
-  if (current?.state === 'complete' || (current && current.revision !== attempt.revision)) return;
+  if (current?.state === 'complete' || (current && current.revision !== attempt.revision)) return null;
   const matching = row => belongsTo(row, key, identify) && row.revision === attempt.revision;
-  const repeated = state.jobs.filter(job => matching(job) && !active(job) && job.startedAt >= (attempt.retryAfter ?? '')).length;
+  const repeated = state.jobs.filter(job => matching(job) && !active(job) && job.state !== 'refused' && job.startedAt >= (attempt.retryAfter ?? '')).length;
   if ((repeated >= 3 || attempt.state === 'cancelled') && !state.blockers.some(matching)) {
-    state.blockers.push({ project: attempt.project, claimKey: key, revision: attempt.revision,
-      code: attempt.state === 'cancelled' ? 'canceled' : 'blocked',
-      reason: attempt.reason ?? 'Metaharness finished three runs without verified tracker progress.' });
+    const code = attempt.state === 'cancelled' ? 'canceled' : 'blocked';
+    const failureKind = attempt.failureKind ?? (attempt.state === 'cancelled' ? 'cancelled' : 'no-progress');
+    const failureOwner = classifyFailureOwnership({ state: attempt.state, code, failureKind, reason: attempt.reason });
+    const incidentId = incidentIdentity(key, attempt.revision, failureKind || code);
+    const blocker = {
+      project: attempt.project,
+      claimKey: key,
+      revision: attempt.revision,
+      code,
+      failureKind,
+      failureOwner,
+      incidentId,
+      jobId: attempt.id ?? null,
+      node: node ?? attempt.node ?? null,
+      recordedAt: attempt.settledAt,
+      reason: attempt.reason ?? 'Metaharness finished three runs without verified tracker progress.',
+    };
+    state.blockers.push(blocker);
+    return blocker;
   }
+  return null;
 }
 
-async function reconcileAttempts({ attempts, state, targets, identify, metaharness, signal, save, onEvent }) {
+async function reconcileAttempts({ attempts, state, targets, identify, metaharness, signal, save, onEvent, eventStore, node }) {
   const changes = [];
+  const events = [];
   // Independent read-only watches can overlap. Apply their outcomes in ledger order under the pass owner.
   for (let offset = 0; offset < attempts.length && !signal?.aborted; offset += receiptReadConcurrency) {
     const observations = await Promise.all(attempts.slice(offset, offset + receiptReadConcurrency).map(async attempt => {
-      const before = [attempt.id, attempt.state, attempt.reason];
+      const before = [attempt.id, attempt.state, attempt.reason, attempt.failureKind ?? null];
       return { attempt, before, outcome: await observeAttempt(attempt, metaharness) };
     }));
     for (const { attempt, before, outcome } of observations) {
-      recordObservation(attempt, outcome, state, targets, identify);
-      if (attempt.settledAt || before[0] !== attempt.id || before[1] !== attempt.state || before[2] !== attempt.reason) {
+      const blocker = recordObservation(attempt, outcome, state, targets, identify, { node });
+      const changed = Boolean(attempt.settledAt || before[0] !== attempt.id || before[1] !== attempt.state
+        || before[2] !== attempt.reason || before[3] !== (attempt.failureKind ?? null));
+      if (changed) {
         changes.push({ project: attempt.name, job: attempt.id, state: attempt.state, reason: attempt.reason });
+        const key = attempt.claimKey ?? identify(attempt.project);
+        const incidentId = blocker?.incidentId
+          ?? (attempt.failureOwner ? incidentIdentity(key, attempt.revision, attempt.failureKind || attempt.state) : null);
+        events.push({
+          node: node ?? attempt.node ?? null,
+          kind: attempt.settledAt ? 'job.settled' : 'job.observed',
+          project: attempt.name,
+          claimKey: key,
+          repo: attempt.repo,
+          revision: attempt.revision,
+          jobId: attempt.id ?? null,
+          title: attempt.title ?? null,
+          state: attempt.state,
+          priority: attempt.priority ?? 'background',
+          failureKind: attempt.failureKind ?? null,
+          failureOwner: attempt.failureOwner ?? null,
+          incidentId,
+          reason: attempt.reason ?? null,
+        });
+        if (blocker || ['failed', 'cancelled'].includes(attempt.state)) {
+          events.push({
+            node: node ?? attempt.node ?? null,
+            kind: 'failure.owned',
+            project: attempt.name,
+            claimKey: key,
+            repo: attempt.repo,
+            revision: attempt.revision,
+            jobId: attempt.id ?? null,
+            title: attempt.title ?? null,
+            state: attempt.state,
+            priority: attempt.priority ?? 'background',
+            failureKind: blocker?.failureKind ?? attempt.failureKind ?? (attempt.state === 'cancelled' ? 'cancelled' : 'failed'),
+            failureOwner: blocker?.failureOwner ?? attempt.failureOwner ?? 'project',
+            incidentId: blocker?.incidentId ?? incidentId,
+            reason: blocker?.reason ?? attempt.reason ?? null,
+          });
+        }
       }
     }
   }
   if (changes.length) {
     save();
+    for (const envelope of events) recordEvent(eventStore, envelope);
     for (const change of changes) onEvent(change);
   }
 }
 
-export async function runPortfolio({ discover, store, metaharness, wait = delay, pollMs = 5000, isAlive = alive,
+export async function runPortfolio({ discover, store, eventStore, metaharness, wait = delay, pollMs = 5000, isAlive = alive,
   signal, onEvent = () => {}, retryBlocked = false, singlePass = false, campaign, reconcileCampaign = false,
-  scope, identify = unchanged, authorize = async () => {} }) {
+  scope, identify = unchanged, authorize = async () => {}, node }) {
   const retryAfter = retryBlocked ? new Date().toISOString() : '';
   let selected = scope;
+  let coordinatorNode = node ?? null;
   const execution = cwd => metaharness.availability?.(cwd) ?? { state: 'enabled' };
   const report = state => portfolioReport(discover(selected), state, { isAlive, identify, execution: execution() });
   do {
@@ -255,7 +396,8 @@ export async function runPortfolio({ discover, store, metaharness, wait = delay,
     if (dependency.state !== 'enabled') {
       return reconcileCampaign ? { idle: true, campaign: snapshot.campaign, execution: dependency } : report(snapshot);
     }
-    await authorize();
+    const auth = await authorize();
+    if (auth?.node) coordinatorNode = auth.node;
     const owner = { pid: process.pid, startedAt: new Date().toISOString(), token: randomUUID() };
     const admission = changeIdleState(store, isAlive, state => {
       if (reconcileCampaign && !state.campaign && !state.jobs.some(active)) return false;
@@ -285,7 +427,7 @@ export async function runPortfolio({ discover, store, metaharness, wait = delay,
           save();
         }
         const attempts = attemptsInScope(state.jobs, repositories, selected, identify);
-        await reconcileAttempts({ attempts, state, targets, identify, metaharness, signal, save, onEvent });
+        await reconcileAttempts({ attempts, state, targets, identify, metaharness, signal, save, onEvent, eventStore, node: coordinatorNode });
       }
       if (!signal?.aborted && (!reconcileCampaign || state.campaign)) {
         const current = report(state);
@@ -301,21 +443,57 @@ export async function runPortfolio({ discover, store, metaharness, wait = delay,
           const attempt = { project: next.project.id, claimKey: identify(next.project.id), repo: next.repository.path,
             name: consolidate ? `${next.repository.name} consolidation` : next.project.name,
             ...(consolidate ? { kind: 'consolidate', sources: open.map(project => project.name) } : {}),
-            revision: next.project.revision, id: null, retryAfter,
+            revision: next.project.revision, id: null, retryAfter, priority: 'background',
+            node: coordinatorNode, failureKind: null, failureOwner: 'metaharness',
             title: `Project Manager ${randomUUID()}`, state: 'dispatching', startedAt: new Date().toISOString() };
           const brief = consolidate ? consolidationBrief(next.repository, open) : projectBrief(next.repository, next.project);
-          await authorize();
+          const stepAuth = await authorize();
+          if (stepAuth?.node) coordinatorNode = stepAuth.node;
           if (signal?.aborted) break;
           state.jobs.push(attempt);
           save(); // No external submission until the canonical project claim is committed.
+          recordEvent(eventStore, {
+            node: coordinatorNode, kind: 'claim.committed', project: attempt.name, claimKey: attempt.claimKey,
+            repo: attempt.repo, revision: attempt.revision, title: attempt.title, state: attempt.state,
+            priority: attempt.priority, failureOwner: attempt.failureOwner,
+          });
+          let eventKind = 'job.admitted';
           try {
-            attempt.id = await metaharness.start(next.repository, brief, attempt.title);
-            attempt.state = 'running';
+            const raw = await metaharness.start(next.repository, brief, attempt.title);
+            const launched = typeof raw === 'string' ? { id: raw, state: 'running', priority: 'background' } : raw;
+            if (launched?.launchPrevented === true && !launched.id) {
+              attempt.state = 'refused';
+              attempt.settledAt = new Date().toISOString();
+              attempt.launchPrevented = true;
+              attempt.failureKind = launched.failureKind ?? 'admission-unavailable';
+              attempt.reason = launched.reason ?? 'Metaharness refused job admission before launch.';
+              attempt.failureOwner = classifyFailureOwnership({ state: 'refused', failureKind: attempt.failureKind, reason: attempt.reason });
+              eventKind = 'job.refused';
+            } else {
+              attempt.id = launched.id;
+              attempt.state = launched.state === 'waiting' ? 'waiting' : 'running';
+              attempt.priority = launched.priority ?? 'background';
+              attempt.failureKind = launched.failureKind ?? null;
+              attempt.reason = launched.reason ?? null;
+              attempt.failureOwner = classifyFailureOwnership({ state: attempt.state, failureKind: attempt.failureKind, reason: attempt.reason });
+              eventKind = attempt.state === 'waiting' ? 'job.held' : 'job.admitted';
+            }
           } catch (error) {
             attempt.reason = error.message;
+            attempt.failureKind = 'uncertain-launch';
+            attempt.failureOwner = 'metaharness';
+            eventKind = 'job.uncertain';
           }
           save();
-          started = true;
+          const incidentId = attempt.failureOwner
+            ? incidentIdentity(attempt.claimKey, attempt.revision, attempt.failureKind || attempt.state) : null;
+          recordEvent(eventStore, {
+            node: coordinatorNode, kind: eventKind, project: attempt.name, claimKey: attempt.claimKey,
+            repo: attempt.repo, revision: attempt.revision, jobId: attempt.id ?? null, title: attempt.title,
+            state: attempt.state, priority: attempt.priority, failureKind: attempt.failureKind ?? null,
+            failureOwner: attempt.failureOwner ?? null, incidentId, reason: attempt.reason ?? null,
+          });
+          if (attempt.state !== 'refused') started = true;
           onEvent({ project: attempt.name, job: attempt.id, state: attempt.state, reason: attempt.reason });
         }
         if (!eligible.length && (campaign || reconcileCampaign) && current.complete) {

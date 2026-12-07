@@ -68,4 +68,28 @@ test('Project Manager follows the durable original parent after the historical a
   }
   fixture.historical = { ...historical, result: { ok: true, executed: true } };
   assert.deepEqual(await client.inspect(id), { state: 'finished' });
+
+  fixture.progress = { ok: true, job: { id, operation: 'orchestrate' }, orchestration: { id, status: 'waiting', failureKind: 'quota', lastError: 'Quota reached' } };
+  assert.deepEqual(await client.inspect(id), { state: 'waiting', reason: 'Quota reached', failureKind: 'quota' });
+
+  fixture.progress = { ok: true, background: true, job: 'bg-job-1' };
+  const started = await client.start({ path: root }, 'Do work', 'Project Manager title');
+  assert.deepEqual(started, { id: 'bg-job-1', state: 'running', priority: 'background' });
+  const startCall = fixture.calls.at(-1);
+  assert.equal(startCall.subcommand, 'orchestrate');
+  assert.ok(startCall.args.includes('--priority'));
+  assert.equal(startCall.args[startCall.args.indexOf('--priority') + 1], 'background');
+
+  fixture.progress = { ok: false, held: true, job: 'bg-job-2', failureKind: 'host-capacity', error: 'Node under load' };
+  assert.deepEqual(await client.start({ path: root }, 'Do work', 'Project Manager title'), {
+    id: 'bg-job-2', state: 'waiting', held: true, priority: 'background', failureKind: 'host-capacity', reason: 'Node under load',
+  });
+
+  fixture.progress = { ok: false, launchPrevented: true, failureKind: 'host-capacity', error: 'Capacity refused before launch' };
+  assert.deepEqual(await client.start({ path: root }, 'Do work', 'Project Manager title'), {
+    id: null, state: 'refused', launchPrevented: true, priority: 'background', failureKind: 'host-capacity', reason: 'Capacity refused before launch',
+  });
+
+  fixture.progress = { ok: false, error: 'Transport interrupted' };
+  await assert.rejects(client.start({ path: root }, 'Do work', 'Project Manager title'), /Transport interrupted/);
 });

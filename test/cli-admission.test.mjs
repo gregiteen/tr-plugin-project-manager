@@ -30,7 +30,9 @@ function fixture(t) {
   const brain = path.join(agent, 'skills/total-recall');
   const plugins = path.join(brain, 'plugins');
   const stateFile = path.join(brain, 'config/project-manager/portfolio');
+  const eventFile = path.join(brain, 'config/project-manager/events');
   const store = new PluginStateStore(stateFile, 'project-manager');
+  const eventStore = new PluginStateStore(eventFile, 'project-manager');
   const registrations = [];
   const processes = [];
   const env = { PATH: process.env.PATH, AGENT_DIR: agent, PROJECT_MANAGER_TEST_ROOT: root };
@@ -88,7 +90,8 @@ function fixture(t) {
         if (command !== 'orchestrate' || !flags.includes('--execute') || !flags.includes('--background')) throw new Error('Unexpected fixture invocation');
         const id = 'fixture-' + process.pid;
         const title = flags[flags.indexOf('--title') + 1];
-        fs.appendFileSync(fixturePath('starts.jsonl'), JSON.stringify({id, title, repo: process.cwd()}) + '\n');
+        const priority = flags.includes('--priority') ? flags[flags.indexOf('--priority') + 1] : null;
+        fs.appendFileSync(fixturePath('starts.jsonl'), JSON.stringify({id, title, priority, repo: process.cwd()}) + '\n');
         if (process.env.PM_TEST_HOLD_LAUNCH) {
           while (!fs.existsSync(fixturePath('release-launch'))) await delay(20);
         }
@@ -187,6 +190,7 @@ function fixture(t) {
     race: { NODE_OPTIONS: `--import=${pathToFileURL(barrierPath).href}`, PM_TEST_RACE: '1', PM_TEST_HOLD_LAUNCH: '1' },
     release(name) { fs.writeFileSync(path.join(root, `release-${name}`), ''); },
     state() { return store.read(initialState()); },
+    events() { return eventStore.read([]); },
     watches() {
       const file = path.join(root, 'watched.txt');
       return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean) : [];
@@ -420,4 +424,12 @@ test('native detached campaign resumes a killed launch and waits through a missi
   assert.equal(f.state().jobs[0].state, 'failed');
   assert.ok(f.state().jobs[0].settledAt);
   assert.equal(f.starts().length, 2);
+  assert.equal(launch.priority, 'background');
+  const events = f.events();
+  assert.ok(events.some(event => event.schema === 'project-manager.event.v1' && event.kind === 'claim.committed' && event.priority === 'background'));
+  assert.ok(events.some(event => event.kind === 'job.settled' && event.jobId === launch.id && event.state === 'failed'));
+  assert.ok(events.some(event => event.kind === 'failure.owned' && event.jobId === launch.id && event.failureOwner === 'project'));
+
+  const status = okay(await f.call(['status']));
+  assert.ok(status.failureOwnership && typeof status.failureOwnership.project === 'number');
 });

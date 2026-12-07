@@ -101,7 +101,11 @@ class ProjectManagerHome extends HTMLElement {
       this.report.execution?.reason,
     ].filter(Boolean).join(' ');
     const jobCounts = Object.entries(this.report.jobCounts ?? {}).filter(([, count]) => count);
-    this.jobs.textContent = jobCounts.map(([state, count]) => `${count} ${count === 1 ? 'job' : 'jobs'} ${state}`).join(' · ');
+    const ownershipCounts = Object.entries(this.report.failureOwnership ?? {}).filter(([, count]) => count);
+    this.jobs.textContent = [
+      jobCounts.map(([state, count]) => `${count} ${count === 1 ? 'job' : 'jobs'} ${state}`).join(' · '),
+      ownershipCounts.length ? `Ownership: ${ownershipCounts.map(([owner, count]) => `${count} ${owner}`).join(', ')}` : '',
+    ].filter(Boolean).join(' · ');
     const repos = this.report.repositories.filter(repo => this.filter.value ? repo.path === this.filter.value : repo.error || repo.projects.length);
     this.results.replaceChildren(...repos.map(repo => {
       const section = element('section');
@@ -111,7 +115,8 @@ class ProjectManagerHome extends HTMLElement {
       for (const project of repo.projects) {
         const row = element('li');
         const label = project.statusLabel ?? counts[project.state] ?? project.state;
-        row.append(element('b', project.name), document.createTextNode(` · ${label}`));
+        const ownerSuffix = project.failureOwner ? ` · Owner: ${project.failureOwner}` : '';
+        row.append(element('b', project.name), document.createTextNode(` · ${label}${ownerSuffix}`));
         const job = project.job;
         const reason = project.statusReason || (project.reason !== job?.reason ? project.reason : null) || project.tasks?.next;
         if (reason) row.append(element('p', reason, 'muted'));

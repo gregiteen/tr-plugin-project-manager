@@ -39,8 +39,12 @@ function outputReport(result, detailed) {
   if (detailed) return result;
   return { ...result, repositories: result.repositories.map(row => ({
     name: row.name, path: row.path, error: row.error,
-    projects: row.projects.map(({ name, lane, state, status, statusLabel, statusReason, reason, tasks, job }) =>
-      ({ name, lane, state, status, statusLabel, statusReason, reason, tasks, job })),
+    projects: row.projects.map(({ name, lane, state, status, statusLabel, statusReason, failureOwner, failureKind, incidentId, reason, tasks, job }) =>
+      ({ name, lane, state, status, statusLabel, statusReason,
+        ...(failureOwner ? { failureOwner } : {}),
+        ...(failureKind ? { failureKind } : {}),
+        ...(incidentId ? { incidentId } : {}),
+        reason, tasks, job })),
   })) };
 }
 
@@ -54,6 +58,7 @@ async function requireLocalTaskPlacement() {
   if (typeof mesh.ensureMeshStatus === 'function') await mesh.ensureMeshStatus();
   const self = mesh.getMeshSelf();
   if (!self?.hostname || selected !== self.hostname) throw new Error(`Run Project Manager execution commands on ${selected}.`);
+  return { node: self.hostname };
 }
 
 export async function run(argv = []) {
@@ -67,7 +72,9 @@ export async function run(argv = []) {
     if (!Object.hasOwn(commands, subcommand)) throw new Error(`Unknown Project Manager command ${subcommand}`);
     const { values } = parseArgs({ args, options: commands[subcommand] });
     if ((values.once || values.background || values['retry-blocked']) && !values.execute) throw new Error('Pass --execute to change orchestration state');
-    const store = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'portfolio'), 'project-manager');
+    const stateDir = path.join(globalBrainDirFor(), 'config', 'project-manager');
+    const store = new PluginStateStore(path.join(stateDir, 'portfolio'), 'project-manager');
+    const eventStore = new PluginStateStore(path.join(stateDir, 'events'), 'project-manager');
     if (subcommand === 'stop') {
       await requireLocalTaskPlacement();
       if (stopPortfolio(store).busy) throw new Error('Project Manager is reconciling now. Retry after the current pass.');
@@ -94,7 +101,7 @@ export async function run(argv = []) {
       process.once('SIGTERM', stop);
       process.once('SIGINT', stop);
       try {
-        result = await runPortfolio({ discover, store, metaharness: metaharnessClient(),
+        result = await runPortfolio({ discover, store, eventStore, metaharness: metaharnessClient(),
           signal: controller.signal, singlePass: subcommand === 'reconcile' || values.once || values.background,
           scope: selected, identify, authorize: requireLocalTaskPlacement, reconcileCampaign: subcommand === 'reconcile',
           retryBlocked: values['retry-blocked'],

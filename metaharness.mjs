@@ -16,16 +16,18 @@ function waitingOnOperator(progress) {
 }
 
 function parentOutcome(parent, progress) {
+  const failureKind = parent.failureKind || (typeof parent.reason === 'string' && !/\s/.test(parent.reason) ? parent.reason : null);
+  const meta = failureKind ? { failureKind } : {};
   if (parent.status === 'completed') return { state: 'finished' };
-  if (parent.status === 'cancelled') return { state: 'cancelled', reason: 'Metaharness cancelled the parent.' };
-  if (parent.status === 'failed') return { state: 'failed', reason: parent.lastError || 'Metaharness could not complete the parent.' };
+  if (parent.status === 'cancelled') return { state: 'cancelled', reason: 'Metaharness cancelled the parent.', ...meta };
+  if (parent.status === 'failed') return { state: 'failed', reason: parent.lastError || 'Metaharness could not complete the parent.', ...meta };
   if (parent.status === 'running' && !waitingOnOperator(progress)) return { state: 'running' };
   return { state: 'waiting', reason: parent.lastError || (parent.needsReview
-    ? 'Metaharness is waiting for review.' : 'Metaharness is waiting for recovery or operator input.') };
+    ? 'Metaharness is waiting for review.' : 'Metaharness is waiting for recovery or operator input.'), ...meta };
 }
 
 function hasOutstandingWork(result) {
-  return result.queued || result.needsReview || result.needsLanding || result.recoverable || ['quota', 'lost'].includes(result.failureKind);
+  return result.queued || result.held || result.needsReview || result.needsLanding || result.recoverable || ['quota', 'host-capacity', 'circuit-breaker', 'review-unavailable', 'lost'].includes(result.failureKind);
 }
 
 export function metaharnessClient(projectRoot = process.cwd()) {
@@ -49,10 +51,39 @@ export function metaharnessClient(projectRoot = process.cwd()) {
       return { state: 'enabled' };
     },
     async start(repo, brief, title) {
-      const result = await command('orchestrate', [brief, '--title', title, '--cwd', repo.path,
-        '--execute', '--background', '--gate', '--tier', 'full', '--auto-review'], repo.path);
-      if (result.background !== true || typeof result.job !== 'string' || !result.job) throw new Error('Metaharness did not confirm background dispatch');
-      return result.job;
+      const plugin = getPlugin('meta-harness', repo.path);
+      if (!plugin?.valid) throw new Error('Metaharness is missing or invalid');
+      const reply = await runPluginCommand(plugin, {
+        subcommand: 'orchestrate',
+        args: [brief, '--title', title, '--cwd', repo.path, '--priority', 'background',
+          '--execute', '--background', '--gate', '--tier', 'full', '--auto-review', '--json'],
+        cwd: repo.path,
+        projectRoot: repo.path,
+      });
+      const result = parseReply(reply);
+      if (result.launchPrevented === true && !result.job) {
+        return {
+          id: null,
+          state: 'refused',
+          launchPrevented: true,
+          priority: 'background',
+          failureKind: result.failureKind || 'admission-unavailable',
+          reason: result.error || 'Metaharness refused job admission before launch.',
+        };
+      }
+      if (typeof result.job === 'string' && result.job && (result.background === true || result.held === true || result.queued === true)) {
+        const held = result.held === true || result.queued === true;
+        return {
+          id: result.job,
+          state: held ? 'waiting' : 'running',
+          priority: 'background',
+          ...(held ? { held: true } : {}),
+          ...(result.failureKind ? { failureKind: result.failureKind } : held ? { failureKind: 'host-capacity' } : {}),
+          ...(result.error ? { reason: result.error } : {}),
+        };
+      }
+      if (!reply.ok || result.ok === false) throw new Error(result.error || 'Metaharness orchestrate failed');
+      throw new Error('Metaharness did not confirm background dispatch');
     },
     async find(title) {
       const { exactJob, jobPage } = await jobs();
@@ -77,18 +108,23 @@ export function metaharnessClient(projectRoot = process.cwd()) {
       if (progress.status?.state === 'stalled') return { state: 'waiting', reason: 'Metaharness reports a stalled job.' };
       if (progress.status?.state === 'running') return { state: 'running' };
       if (['queued', 'waiting'].includes(progress.status?.state)) {
-        return { state: 'waiting', reason: progress.status.result?.error || 'Metaharness is waiting for recovery.' };
+        const failureKind = progress.status.result?.failureKind;
+        return { state: 'waiting', reason: progress.status.result?.error || 'Metaharness is waiting for recovery.',
+          ...(failureKind ? { failureKind } : {}) };
       }
       const { exactJob } = await jobs();
       const result = exactJob(id)?.result;
       if (!result) return { state: 'waiting', reason: 'Metaharness has no confirmed terminal result for the original parent.' };
       if (result.cancelled) return { state: 'cancelled', reason: 'Metaharness cancelled the parent.' };
       if (hasOutstandingWork(result) || result.subtasks?.some(hasOutstandingWork)) {
-        return { state: 'waiting', reason: result.error || 'Metaharness is waiting for capacity, landing, or review.' };
+        const failureKind = result.failureKind || result.subtasks?.find(hasOutstandingWork)?.failureKind;
+        return { state: 'waiting', reason: result.error || 'Metaharness is waiting for capacity, landing, or review.',
+          ...(failureKind ? { failureKind } : {}) };
       }
       if (result.ok && result.executed === true) return { state: 'finished' };
+      const failureKind = result.failureKind || result.subtasks?.find(task => !task.ok)?.failureKind;
       const reason = result.error || result.subtasks?.find(task => !task.ok)?.error || 'Metaharness did not produce a verified execution result.';
-      return { state: 'failed', reason };
+      return { state: 'failed', reason, ...(failureKind ? { failureKind } : {}) };
     },
   };
 }

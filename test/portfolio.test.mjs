@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync 
 import os from 'node:os';
 import path from 'node:path';
 import { discoverPortfolio } from '../portfolio.mjs';
-import { initialState, portfolioReport, runPortfolio } from '../coordinator.mjs';
+import { EVENT_SCHEMA, classifyFailureOwnership, incidentIdentity, initialState, portfolioReport, runPortfolio } from '../coordinator.mjs';
 import { PluginStateStore } from 'total-recall-brain/src/core/plugin-state-store.mjs';
 
 const verification = [
@@ -260,4 +260,82 @@ test('a refused SSSS claim never submits or persists the uncommitted attempt dur
   } }), /Claim write refused/);
   assert.equal(starts, 0);
   assert.deepEqual(native.read(), initialState());
+});
+
+test('excludes Metaharness-owned repositories fail-closed as direct-only while keeping completed projects complete', async t => {
+  const data = fixture(t);
+  data.create('tr-plugin-meta-harness', 'ACTIVE');
+  data.create('tr-plugin-meta-harness', 'DONE', 'completed', verification);
+  writeFileSync(path.join(data.root, 'tr-plugin-meta-harness', 'plugin.json'), JSON.stringify({ id: 'meta-harness' }));
+  data.create('meta-harness', 'CORE_WORK');
+  writeFileSync(path.join(data.root, 'meta-harness', 'package.json'), JSON.stringify({ name: 'meta-harness' }));
+  data.create('other-app', 'SHIP');
+
+  const store = stateStore();
+  const dispatched = [];
+  const result = await runPortfolio({ discover: data.discover, store, singlePass: true, metaharness: {
+    async start(repo) { dispatched.push(repo.name); return 'job-1'; },
+    async inspect() { return { state: 'running' }; },
+  } });
+  assert.deepEqual(dispatched, ['other-app']);
+  const mhPlugin = result.repositories.find(repo => repo.name === 'tr-plugin-meta-harness');
+  const activeProject = mhPlugin.projects.find(project => project.name === 'ACTIVE');
+  const doneProject = mhPlugin.projects.find(project => project.name === 'DONE');
+  assert.equal(activeProject.status, 'direct-only');
+  assert.equal(activeProject.failureOwner, 'operator');
+  assert.ok(activeProject.incidentId.startsWith('pm:'));
+  assert.equal(doneProject.status, 'complete');
+  assert.equal(doneProject.failureOwner, undefined);
+  assert.equal(result.failureOwnership.operator, 2);
+});
+
+test('settles confirmed pre-launch admission refusals without stranding claims and writes native SSSS event envelopes', async t => {
+  const data = fixture(t);
+  const project = data.create('alpha', 'ADMIT');
+  const stateDir = path.join(data.root, 'state');
+  const store = new PluginStateStore(path.join(stateDir, 'portfolio'), 'project-manager');
+  const eventStore = new PluginStateStore(path.join(stateDir, 'events'), 'project-manager');
+  let calls = 0;
+  const first = await runPortfolio({ discover: data.discover, store, eventStore, singlePass: true, node: 'mini.local', metaharness: {
+    async start() {
+      calls++;
+      return { id: null, state: 'refused', launchPrevented: true, priority: 'background', failureKind: 'host-capacity', reason: 'Node saturated' };
+    },
+    async inspect() { assert.fail('refused launch should not be watched'); },
+  } });
+  assert.equal(calls, 1);
+  assert.equal(first.totals.running, 0);
+  const afterRefusal = store.read(initialState());
+  assert.equal(afterRefusal.jobs[0].state, 'refused');
+  assert.ok(afterRefusal.jobs[0].settledAt);
+  assert.equal(afterRefusal.jobs[0].failureOwner, 'metaharness');
+  assert.equal(afterRefusal.blockers.length, 0);
+
+  const second = await runPortfolio({ discover: data.discover, store, eventStore, node: 'mini.local', metaharness: {
+    async start() { calls++; return { id: 'job-2', state: 'running', priority: 'background' }; },
+    async inspect(id) { assert.equal(id, 'job-2'); data.complete(project); return { state: 'finished' }; },
+  } });
+  assert.equal(calls, 2);
+  assert.equal(second.complete, true);
+  const events = eventStore.read([]);
+  assert.deepEqual(events.map(event => event.kind), ['claim.committed', 'job.refused', 'claim.committed', 'job.admitted', 'job.settled']);
+  assert.ok(events.every(event => event.schema === EVENT_SCHEMA && event.plugin === 'project-manager' && event.node === 'mini.local'));
+});
+
+test('classifies failure ownership deterministically and fails closed when SSSS event ledger append fails', async t => {
+  assert.equal(classifyFailureOwnership({ state: 'waiting', failureKind: 'quota' }), 'metaharness');
+  assert.equal(classifyFailureOwnership({ state: 'waiting', failureKind: 'host-capacity' }), 'metaharness');
+  assert.equal(classifyFailureOwnership({ state: 'cancelled' }), 'operator');
+  assert.equal(classifyFailureOwnership({ state: 'waiting', reason: 'Metaharness is waiting for review.' }), 'operator');
+  assert.equal(classifyFailureOwnership({ state: 'failed', failureKind: 'gate' }), 'project');
+  assert.equal(classifyFailureOwnership({ state: 'complete' }), null);
+  assert.equal(incidentIdentity('["a","B"]', 'abcdef123456', 'gate'), incidentIdentity('["a","B"]', 'abcdef123456', 'gate'));
+
+  const data = fixture(t);
+  data.create('alpha', 'FAIL_CLOSED');
+  const store = stateStore();
+  const brokenEvents = { append() { throw new Error('SSSS event ledger unwritable'); } };
+  await assert.rejects(runPortfolio({ discover: data.discover, store, eventStore: brokenEvents, singlePass: true, metaharness: {
+    async start() { return 'job-1'; },
+  } }), /SSSS event ledger unwritable/);
 });

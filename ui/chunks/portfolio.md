@@ -11,6 +11,8 @@ sizes: [wide]
 operations: [status, plan]
 data:
   - status:/totals
+  - status:/statusCounts
+  - status:/failureOwnership
   - plan:/next
 panel: portfolio
 ---

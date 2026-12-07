@@ -4,6 +4,24 @@ import path from 'node:path';
 
 const lanes = ['in-progress', 'planned', 'backlog', 'blocked', 'completed'];
 const documents = ['AUDIT', 'PRD', 'ARCHITECTURE', 'DEVELOPMENT_PLAN', 'PROJECT_TRACKER'];
+const directOnlyPackages = new Set(['meta-harness', 'tr-plugin-meta-harness']);
+
+function readJsonMetadata(filePath) {
+  try {
+    const stat = lstatSync(filePath, { throwIfNoEntry: false });
+    if (!stat || !stat.isFile()) return null;
+    return JSON.parse(readFileSync(filePath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+export function isDirectOnlyRepository(repoPath) {
+  const plugin = readJsonMetadata(path.join(repoPath, 'plugin.json'));
+  if (plugin?.id === 'meta-harness') return true;
+  const pkg = readJsonMetadata(path.join(repoPath, 'package.json'));
+  return typeof pkg?.name === 'string' && directOnlyPackages.has(pkg.name);
+}
 
 function resolvedCheckout(checkout) {
   try { return realpathSync(checkout); }
@@ -75,7 +93,7 @@ function trackerEvidence(markdown) {
   return { tasks, evidence, verification: tasks.filter(task => /verif|testing|quality gate|acceptance|readiness/i.test(task.heading)) };
 }
 
-function readSuite(folder, name, lane) {
+function readSuite(folder, name, lane, { directOnly = false } = {}) {
   const files = new Map(directoryEntries(folder).filter(entry => entry.isFile()).map(entry => [entry.name.toUpperCase(), entry.name]));
   const suite = {};
   const bodies = {};
@@ -110,6 +128,10 @@ function readSuite(folder, name, lane) {
     state = 'blocked';
     issue = 'needs-verification';
     reason = 'Project is filed as completed. Its docs are missing verification evidence required for automatic confirmation.';
+  } else if (directOnly) {
+    state = 'blocked';
+    issue = 'direct-only';
+    reason = 'Metaharness-owned repositories must be worked directly and are excluded from automated Metaharness dispatch.';
   } else if (blocked) {
     state = 'blocked';
     issue = 'on-hold';
@@ -135,6 +157,7 @@ export function discoverPortfolio(registrations, { repo, project } = {}) {
       row.path = realpathSync(row.path);
       if (seen.has(row.path)) continue;
       seen.add(row.path);
+      const directOnly = isDirectOnlyRepository(row.path);
       const docsPath = path.join(row.path, 'docs');
       const projectRoot = path.join(docsPath, 'projects');
       if (lstatSync(docsPath, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Project docs directory is a symbolic link');
@@ -145,7 +168,7 @@ export function discoverPortfolio(registrations, { repo, project } = {}) {
           if (project && project !== entry.name) continue;
           const folder = path.join(projectRoot, lane, entry.name);
           try {
-            row.projects.push(readSuite(folder, entry.name, lane));
+            row.projects.push(readSuite(folder, entry.name, lane, { directOnly }));
           } catch (error) {
             row.projects.push({ name: entry.name, folder, lane, state: 'blocked', issue: 'invalid-folder', reason: error.message });
           }
