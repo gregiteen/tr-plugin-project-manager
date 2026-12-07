@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { matchRepoPattern } from './portfolio.mjs';
 
 export const initialState = () => ({ version: 1, owner: null, campaign: null, jobs: [], blockers: [] });
 
@@ -50,6 +51,7 @@ const statusLabels = Object.freeze({
   'on-hold': 'On hold',
   duplicate: 'Duplicate project',
   'invalid-folder': 'Invalid project folder',
+  'operator-blocked': 'Blocked (operator)',
   blocked: 'Blocked',
 });
 
@@ -124,12 +126,57 @@ function claimedRepositories(jobs, identify) {
   return new Set(jobs.flatMap(job => attemptRepositoryKeys(job, identify)));
 }
 
-function attemptsInScope(jobs, repositories, scope, identify) {
-  const pending = jobs.filter(active);
-  if (!scope?.repo && !scope?.project) return pending;
-  const selected = new Set(repositories.filter(repository => scope.repo || repository.projects.length)
-    .map(repository => repositoryKey(identify(JSON.stringify([repository.path, ''])))));
-  return pending.filter(attempt => attemptRepositoryKeys(attempt, identify).some(key => selected.has(key)));
+function normalizeScope(scope = {}) {
+  const out = {};
+  if (scope?.repo) out.repo = scope.repo;
+  if (Array.isArray(scope?.repos) && scope.repos.length) {
+    out.repos = [...new Set(scope.repos.map(item => String(item).trim()).filter(Boolean))];
+  }
+  if (Array.isArray(scope?.excludeRepos) && scope.excludeRepos.length) {
+    out.excludeRepos = [...new Set(scope.excludeRepos.map(item => String(item).trim()).filter(Boolean))];
+  }
+  if (scope?.project) out.project = scope.project;
+  return out;
+}
+
+function hasScopeFilter(scope) {
+  return Boolean(scope?.repo || scope?.repos?.length || scope?.excludeRepos?.length || scope?.project);
+}
+
+function isNarrowSingleScope(scope) {
+  return Boolean((scope?.repo || scope?.project) && !scope?.repos?.length && !scope?.excludeRepos?.length);
+}
+
+function scopeCoversRepo(scope, repo) {
+  const registration = { name: repo, path: repo };
+  const allow = [...(scope.repo ? [scope.repo] : []), ...(scope.repos ?? [])];
+  if (allow.length) return allow.some(pattern => matchRepoPattern(pattern, registration));
+  return !(scope.excludeRepos ?? []).some(pattern => matchRepoPattern(pattern, registration));
+}
+
+export function mergeCampaign(existing, incoming, { replace = false } = {}) {
+  if (!incoming) return existing ?? null;
+  const incScope = normalizeScope(incoming.scope);
+  const normalizedIncoming = { ...incoming, scope: incScope };
+  if (!existing || replace) return normalizedIncoming;
+  const curScope = normalizeScope(existing.scope);
+  if (!isNarrowSingleScope(incScope)) return normalizedIncoming;
+  if (!curScope.repo && !curScope.repos?.length && !curScope.project) return existing;
+  if (curScope.repos?.length) {
+    if (!incScope.repo || scopeCoversRepo(curScope, incScope.repo)) return existing;
+    return { ...existing, scope: { ...curScope, repos: [...curScope.repos, incScope.repo] } };
+  }
+  if (curScope.repo) {
+    if (!incScope.repo) return existing;
+    if (curScope.repo === incScope.repo) {
+      if (!curScope.project) return existing;
+      if (!incScope.project) return normalizedIncoming;
+      if (curScope.project === incScope.project) return existing;
+      return { ...existing, scope: { repo: curScope.repo } };
+    }
+    return { ...existing, scope: { repos: [curScope.repo, incScope.repo], ...(curScope.excludeRepos ? { excludeRepos: curScope.excludeRepos } : {}) } };
+  }
+  return existing;
 }
 
 // One job per repository. In-progress projects anchor their repository first.
@@ -206,16 +253,16 @@ async function observeAttempt(attempt, metaharness) {
 function recordObservation(attempt, observed, state, targets, identify) {
   attempt.state = observed.state;
   attempt.reason = observed.reason ?? null;
-  if (!['finished', 'failed', 'cancelled'].includes(observed.state)) return;
+  if (!['finished', 'failed', 'cancelled', 'blocked'].includes(observed.state)) return;
   attempt.settledAt = new Date().toISOString();
   const key = attempt.claimKey ?? identify(attempt.project);
   const current = targets.find(project => belongsTo(attempt, identify(project.id), identify));
   if (current?.state === 'complete' || (current && current.revision !== attempt.revision)) return;
   const matching = row => belongsTo(row, key, identify) && row.revision === attempt.revision;
   const repeated = state.jobs.filter(job => matching(job) && !active(job) && job.startedAt >= (attempt.retryAfter ?? '')).length;
-  if ((repeated >= 3 || attempt.state === 'cancelled') && !state.blockers.some(matching)) {
+  if ((repeated >= 3 || attempt.state === 'cancelled' || attempt.state === 'blocked') && !state.blockers.some(matching)) {
     state.blockers.push({ project: attempt.project, claimKey: key, revision: attempt.revision,
-      code: attempt.state === 'cancelled' ? 'canceled' : 'blocked',
+      code: attempt.state === 'cancelled' ? 'canceled' : attempt.state === 'blocked' ? (observed.code ?? 'operator-blocked') : 'blocked',
       reason: attempt.reason ?? 'Metaharness finished three runs without verified tracker progress.' });
   }
 }
@@ -243,7 +290,7 @@ async function reconcileAttempts({ attempts, state, targets, identify, metaharne
 
 export async function runPortfolio({ discover, store, metaharness, wait = delay, pollMs = 5000, isAlive = alive,
   signal, onEvent = () => {}, retryBlocked = false, singlePass = false, campaign, reconcileCampaign = false,
-  scope, identify = unchanged, authorize = async () => {} }) {
+  replaceCampaign = false, scope, identify = unchanged, authorize = async () => {} }) {
   const retryAfter = retryBlocked ? new Date().toISOString() : '';
   let selected = scope;
   const execution = cwd => metaharness.availability?.(cwd) ?? { state: 'enabled' };
@@ -273,9 +320,11 @@ export async function runPortfolio({ discover, store, metaharness, wait = delay,
     try {
       if (!signal?.aborted) {
         const repositories = discover(selected);
+        const allRepositories = hasScopeFilter(selected) ? discover() : repositories;
         const targets = repositories.flatMap(repository => repository.projects);
+        const allTargets = allRepositories.flatMap(repository => repository.projects);
         if (campaign) {
-          state.campaign = campaign;
+          state.campaign = mergeCampaign(state.campaign, campaign, { replace: replaceCampaign });
           save();
         }
         if (retryBlocked) {
@@ -284,8 +333,8 @@ export async function runPortfolio({ discover, store, metaharness, wait = delay,
           retryBlocked = false;
           save();
         }
-        const attempts = attemptsInScope(state.jobs, repositories, selected, identify);
-        await reconcileAttempts({ attempts, state, targets, identify, metaharness, signal, save, onEvent });
+        const attempts = state.jobs.filter(active);
+        await reconcileAttempts({ attempts, state, targets: allTargets, identify, metaharness, signal, save, onEvent });
       }
       if (!signal?.aborted && (!reconcileCampaign || state.campaign)) {
         const current = report(state);
@@ -318,9 +367,14 @@ export async function runPortfolio({ discover, store, metaharness, wait = delay,
           started = true;
           onEvent({ project: attempt.name, job: attempt.id, state: attempt.state, reason: attempt.reason });
         }
-        if (!eligible.length && (campaign || reconcileCampaign) && current.complete) {
-          state.campaign = null;
-          save();
+        if (!eligible.length && (campaign || reconcileCampaign) && state.campaign) {
+          const campaignComplete = reconcileCampaign
+            ? current.complete
+            : portfolioReport(discover(state.campaign.scope), state, { isAlive, identify, execution: execution() }).complete;
+          if (campaignComplete) {
+            state.campaign = null;
+            save();
+          }
         } else if (!eligible.length) {
           const running = claimedRepositories(state.jobs.filter(job => active(job) && job.state === 'running'), identify);
           poll = flatten(current).some(({ project }) => running.has(repositoryKey(identify(project.id))));

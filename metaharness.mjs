@@ -11,6 +11,28 @@ function parseReply(reply) {
   throw new Error((reply.stderr || 'Metaharness returned no structured result').trim());
 }
 
+const terminalFailureKinds = new Set(['auth', 'fatal', 'permission', 'config', 'invalid']);
+const transientHoldPattern = /\b(quota|allowance|rate\s*limit|capacity)\b/i;
+const terminalErrorPattern = /\b(auth(?:entication|orization)?\s+(?:failed|error|required|expired)|unauthorized|invalid[_\s]+(?:api[_\s]+key|token|credentials?)|not\s+logged\s+in|login\s+required|token\s+expired|permission\s+denied|fatal(?:\s+error)?|cannot\s+retry|non-?retryable)\b/i;
+
+function isNonRetryable(parent, progress) {
+  return parent?.canRetry === false
+    || progress?.status?.canRetry === false
+    || progress?.status?.result?.canRetry === false;
+}
+
+function isTerminalAuthOrFatal(parent, progress) {
+  const kind = String(parent?.failureKind ?? progress?.status?.result?.failureKind ?? '').trim().toLowerCase();
+  if (terminalFailureKinds.has(kind)) return true;
+  const message = String(parent?.lastError ?? progress?.status?.result?.error ?? '');
+  if (!message || transientHoldPattern.test(message)) return false;
+  return terminalErrorPattern.test(message);
+}
+
+function deadEndOutcome(parent, progress, fallback) {
+  return { state: 'blocked', code: 'operator-blocked', reason: parent?.lastError || progress?.status?.result?.error || fallback };
+}
+
 function waitingOnOperator(progress) {
   return Object.values(progress.waiting ?? {}).flat().some(value => value && typeof value === 'object');
 }
@@ -18,8 +40,19 @@ function waitingOnOperator(progress) {
 function parentOutcome(parent, progress) {
   if (parent.status === 'completed') return { state: 'finished' };
   if (parent.status === 'cancelled') return { state: 'cancelled', reason: 'Metaharness cancelled the parent.' };
-  if (parent.status === 'failed') return { state: 'failed', reason: parent.lastError || 'Metaharness could not complete the parent.' };
+  if (parent.status === 'failed') {
+    if (isNonRetryable(parent, progress) || isTerminalAuthOrFatal(parent, progress)) {
+      return deadEndOutcome(parent, progress, 'Metaharness failed with a non-retryable error requiring operator action.');
+    }
+    return { state: 'failed', reason: parent.lastError || 'Metaharness could not complete the parent.' };
+  }
   if (parent.status === 'running' && !waitingOnOperator(progress)) return { state: 'running' };
+  if (isNonRetryable(parent, progress)) {
+    return deadEndOutcome(parent, progress, 'Metaharness parent is waiting with canRetry=false and cannot recover automatically.');
+  }
+  if (isTerminalAuthOrFatal(parent, progress)) {
+    return deadEndOutcome(parent, progress, 'Metaharness parent hit a terminal authentication or fatal failure requiring operator action.');
+  }
   return { state: 'waiting', reason: parent.lastError || (parent.needsReview
     ? 'Metaharness is waiting for review.' : 'Metaharness is waiting for recovery or operator input.') };
 }
@@ -73,10 +106,23 @@ export function metaharnessClient(projectRoot = process.cwd()) {
         return { state: 'waiting', reason: 'Metaharness did not confirm the exact parent receipt.' };
       }
       if (parent) return parentOutcome(parent, progress);
-      if (waitingOnOperator(progress)) return { state: 'waiting', reason: 'Metaharness is waiting for operator input.' };
-      if (progress.status?.state === 'stalled') return { state: 'waiting', reason: 'Metaharness reports a stalled job.' };
+      if (waitingOnOperator(progress)) {
+        if (isNonRetryable(null, progress) || isTerminalAuthOrFatal(null, progress)) {
+          return deadEndOutcome(null, progress, 'Metaharness is waiting on a non-retryable operator blocker.');
+        }
+        return { state: 'waiting', reason: 'Metaharness is waiting for operator input.' };
+      }
+      if (progress.status?.state === 'stalled') {
+        if (isNonRetryable(null, progress) || isTerminalAuthOrFatal(null, progress)) {
+          return deadEndOutcome(null, progress, 'Metaharness job stalled with canRetry=false.');
+        }
+        return { state: 'failed', reason: progress.status.result?.error || 'Metaharness reports a stalled job.' };
+      }
       if (progress.status?.state === 'running') return { state: 'running' };
       if (['queued', 'waiting'].includes(progress.status?.state)) {
+        if (isNonRetryable(null, progress) || isTerminalAuthOrFatal(null, progress)) {
+          return deadEndOutcome(null, progress, 'Metaharness job is waiting with canRetry=false and cannot recover automatically.');
+        }
         return { state: 'waiting', reason: progress.status.result?.error || 'Metaharness is waiting for recovery.' };
       }
       const { exactJob } = await jobs();

@@ -123,11 +123,24 @@ function readSuite(folder, name, lane) {
     tasks: { total: tasks.length, done: tasks.length - pending.length, pending: pending.length, next: pending[0]?.text ?? null } };
 }
 
-export function discoverPortfolio(registrations, { repo, project } = {}) {
+export function matchRepoPattern(pattern, registration) {
+  const candidate = String(pattern ?? '').trim();
+  if (!candidate) return false;
+  const name = registration.name || (typeof registration.path === 'string' ? path.basename(registration.path) : '');
+  if (candidate === name || candidate === registration.path) return true;
+  if (!candidate.includes('*')) return false;
+  const regex = new RegExp(`^${candidate.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
+  return regex.test(name) || (typeof registration.path === 'string' && regex.test(path.basename(registration.path)));
+}
+
+export function discoverPortfolio(registrations, { repo, repos, excludeRepos, project } = {}) {
   const repositories = [];
   const seen = new Set();
+  const allow = [...(repo ? [repo] : []), ...(Array.isArray(repos) ? repos : [])].map(item => String(item).trim()).filter(Boolean);
+  const exclude = (Array.isArray(excludeRepos) ? excludeRepos : []).map(item => String(item).trim()).filter(Boolean);
   for (const registration of registrations) {
-    if (repo && repo !== registration.name && repo !== registration.path) continue;
+    if (allow.length && !allow.some(pattern => matchRepoPattern(pattern, registration))) continue;
+    if (exclude.length && exclude.some(pattern => matchRepoPattern(pattern, registration))) continue;
     if (!registration.enabled) continue;
     if (typeof registration.path !== 'string' || !path.isAbsolute(registration.path)) throw new Error('Invalid registered repository path');
     const row = { name: registration.name || path.basename(registration.path), path: registration.path, projects: [], error: null };
@@ -156,7 +169,7 @@ export function discoverPortfolio(registrations, { repo, project } = {}) {
     }
     repositories.push(row);
   }
-  if (repo && repositories.length === 0) throw new Error(`No enabled registered repository matches ${repo}`);
+  if (allow.length && repositories.length === 0) throw new Error(`No enabled registered repository matches ${allow.join(', ')}`);
   if (project && !repositories.some(row => row.projects.length || row.error)) throw new Error(`No project matches ${project}`);
   for (const row of repositories) {
     const names = new Set();

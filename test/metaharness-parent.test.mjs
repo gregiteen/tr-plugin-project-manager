@@ -48,6 +48,16 @@ test('Project Manager follows the durable original parent after the historical a
     [{ orchestration: { id, status: 'completed' } }, { state: 'finished' }],
     [{ orchestration: { id, status: 'waiting', lastError: 'Current quota hold' } }, { state: 'waiting', reason: 'Current quota hold' }],
     [{ orchestration: { id, status: 'waiting', needsReview: true } }, { state: 'waiting', reason: 'Metaharness is waiting for review.' }],
+    [{ orchestration: { id, status: 'waiting', canRetry: false, lastError: 'Missing OAuth token' } },
+      { state: 'blocked', code: 'operator-blocked', reason: 'Missing OAuth token' }],
+    [{ orchestration: { id, status: 'waiting', canRetry: false } },
+      { state: 'blocked', code: 'operator-blocked', reason: 'Metaharness parent is waiting with canRetry=false and cannot recover automatically.' }],
+    [{ orchestration: { id, status: 'waiting', failureKind: 'auth', lastError: 'Token expired' } },
+      { state: 'blocked', code: 'operator-blocked', reason: 'Token expired' }],
+    [{ orchestration: { id, status: 'waiting', lastError: 'Authentication failed: invalid API key' } },
+      { state: 'blocked', code: 'operator-blocked', reason: 'Authentication failed: invalid API key' }],
+    [{ orchestration: { id, status: 'failed', canRetry: false, lastError: 'Fatal config error' } },
+      { state: 'blocked', code: 'operator-blocked', reason: 'Fatal config error' }],
     [{ orchestration: { id, status: 'cancelled', lastError: 'Historical refusal' } }, { state: 'cancelled', reason: 'Metaharness cancelled the parent.' }],
     [{ orchestration: { id, status: 'failed', lastError: 'Current failure' } }, { state: 'failed', reason: 'Current failure' }],
     [{ orchestration: { id: 'other-parent', status: 'completed' } }, { state: 'waiting', reason: 'Metaharness did not confirm the exact parent receipt.' }],
@@ -56,6 +66,12 @@ test('Project Manager follows the durable original parent after the historical a
     assert.deepEqual(await client.inspect(id), answer);
     assert.deepEqual(fixture.calls.at(-1), { subcommand: 'watch', args: [id, '--tail', '1', '--json'] });
   }
+  fixture.progress = { ok: true, job: { id, operation: 'orchestrate' }, status: { state: 'stalled', result: { error: 'Worker stalled' } } };
+  assert.deepEqual(await client.inspect(id), { state: 'failed', reason: 'Worker stalled' });
+  fixture.progress = { ok: true, job: { id, operation: 'orchestrate' }, status: { state: 'stalled', canRetry: false, result: { error: 'Fatal stall' } } };
+  assert.deepEqual(await client.inspect(id), { state: 'blocked', code: 'operator-blocked', reason: 'Fatal stall' });
+  fixture.progress = { ok: true, job: { id, operation: 'orchestrate' }, status: { state: 'waiting', canRetry: false, result: { error: 'Dead-end wait' } } };
+  assert.deepEqual(await client.inspect(id), { state: 'blocked', code: 'operator-blocked', reason: 'Dead-end wait' });
   fixture.progress = { ok: false, error: 'No recorded job events' };
   await assert.rejects(client.inspect(id), /No recorded job events/);
 
