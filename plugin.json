@@ -31,6 +31,7 @@
         "output": "json",
         "args": [
           { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
+          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout to inspect", "type": "string" },
           { "name": "project", "flag": "--project", "label": "Project name", "type": "string" }
         ]
       },
@@ -41,6 +42,7 @@
         "output": "json",
         "args": [
           { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
+          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout to inspect", "type": "string" },
           { "name": "project", "flag": "--project", "label": "Project name", "type": "string" }
         ]
       },

@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { hostCore } from './host.mjs';
 import { discoverPortfolio, projectIdentity } from './portfolio.mjs';
@@ -11,14 +13,28 @@ const [{ globalBrainDirFor, readBrainToggles, readRegisteredProjects }, { Plugin
   await Promise.all([hostCore('brain-registry'), hostCore('plugin-state-store')]);
 
 const scope = { repo: { type: 'string' }, project: { type: 'string' }, json: { type: 'boolean' } };
+const readScope = { ...scope, checkout: { type: 'string' } };
 const commands = {
-  status: scope,
-  plan: scope,
+  status: readScope,
+  plan: readScope,
   verify: { ...scope, node: { type: 'string' } },
   run: { ...scope, execute: { type: 'boolean' }, once: { type: 'boolean' }, background: { type: 'boolean' }, 'retry-blocked': { type: 'boolean' } },
   reconcile: { json: { type: 'boolean' } },
   stop: { json: { type: 'boolean' } },
 };
+
+function localCheckout(input) {
+  if (!input.trim()) throw new Error('--checkout requires a local Git checkout path.');
+  try {
+    const cwd = realpathSync(input);
+    const env = { ...process.env };
+    for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR']) delete env[name];
+    return realpathSync(execFileSync('total-recall', ['git', '-C', cwd, 'rev-parse', '--show-toplevel'],
+      { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).replace(/\r?\n$/, ''));
+  } catch {
+    throw new Error(`Cannot resolve a local Git checkout from ${JSON.stringify(input)}.`);
+  }
+}
 
 function registered() {
   const globalBrain = globalBrainDirFor();
@@ -61,7 +77,7 @@ export async function run(argv = []) {
   const json = args.includes('--json');
   try {
     if (args.includes('--help') || subcommand === 'help' || subcommand === '--help') {
-      console.log('Usage: total-recall project-manager <status|plan|verify|run|reconcile|stop> [--json]\nVerify: supply --repo, --project and the sanctioned --node for focused Code Quality gates.\nRun: add --execute to dispatch Metaharness; use --once for one pass or --background for selected-node reconciliation.');
+      console.log('Usage: total-recall project-manager <status|plan|verify|run|reconcile|stop> [--json]\nStatus and plan accept --checkout PATH for local project documents.\nVerify: supply --repo, --project and the sanctioned --node for focused Code Quality gates.\nRun: add --execute to dispatch Metaharness; use --once for one pass or --background for selected-node reconciliation.');
       return;
     }
     if (!Object.hasOwn(commands, subcommand)) throw new Error(`Unknown Project Manager command ${subcommand}`);
@@ -74,12 +90,14 @@ export async function run(argv = []) {
       console.log(json ? JSON.stringify({ ok: true, campaign: null }) : 'Project Manager background reconciliation is stopped.');
       return;
     }
-    const selected = { repo: values.repo, project: values.project };
+    if (values.checkout !== undefined && values.repo !== undefined) throw new Error('Choose --repo or --checkout.');
+    const checkout = values.checkout === undefined ? null : localCheckout(values.checkout);
+    const selected = { repo: checkout ?? values.repo, project: values.project };
     let registrations;
     let identity;
     const registry = () => registrations ??= registered();
     const identify = id => (identity ??= projectIdentity(registry()))(id);
-    const discover = scope => discoverPortfolio(registry(), scope);
+    const discover = scope => discoverPortfolio(checkout ? [{ path: checkout, enabled: true }] : registry(), scope);
     if (subcommand === 'verify') {
       const verification = await verifyProject(discover, { ...selected, node: values.node });
       console.log(json ? JSON.stringify(verification)

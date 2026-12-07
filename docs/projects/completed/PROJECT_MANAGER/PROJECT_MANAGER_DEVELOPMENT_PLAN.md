@@ -23,3 +23,7 @@
 ## Capacity verification follow-up — 2026-12-04
 
 Add the owner command and cover scope, node validation, successful and failed receipts. Use it on the paired capacity integration's registered owner projects in separate sequential invocations on the Mac mini and record the results.
+
+## Analyze and Improve presets
+
+Exercise an unregistered checkout, symlink, active and absent selectors, and rejection of the new flag by execution operations. Run the Mac mini full gate.

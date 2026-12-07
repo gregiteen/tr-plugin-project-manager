@@ -31,3 +31,7 @@ Every assignment runs three ordered phases: analyze the owning code and the proj
 ## One master project per repository — 2026-12-04
 
 When a repository holds two or more open projects, Project Manager sends one documentation-only consolidation job. The job analyzes the code and every open project, writes one `<REPO>_MASTER` five-document project that maps every open task exactly once, and archives the originals to `docs/projects/archived/` with a pointer. Every eligible repository is dispatched in the same pass. See `docs/projects/completed/PM_REPO_MASTER`.
+
+## Analyze and Improve presets
+
+Allow read-only status and plan to inspect an explicitly named local Git checkout, with its optional project selector. Keep execution and verification scoped to registered repositories.

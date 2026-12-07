@@ -90,3 +90,7 @@ The Project Manager ledger recorded all six overlapping `HERMES_CARD` parents as
 ## Capacity verification follow-up — 2026-12-04
 
 Audit Status: Complete for direct verification. `cli.mjs` offers read-only plan and status plus managed execution and reconciliation. The managed path in `metaharness.mjs` always starts an orchestration with full gates. It cannot coordinate focused owner checks for work explicitly assigned to the current session.
+
+## Analyze and Improve presets
+
+Read-only status and plan currently require a registered repository selector. A valid local checkout can contain active project documents without a registration. The Analyze and Improve commands must read the selected checkout itself.

@@ -22,3 +22,7 @@ A scoped pass checks reserved parents in the canonical repositories selected by 
 ## Capacity verification follow-up — 2026-12-04
 
 Resolve the project through existing portfolio discovery. Verify local Mesh identity against the explicit sanctioned node and delegate to the owning Code Quality plugin. Preserve Code Quality's gate definitions, lock, and receipts. The operation does not create orchestration state.
+
+## Analyze and Improve presets
+
+Use a checkout flag on status and plan. Validate and canonicalize the Git root before applying the existing project suite parser. Keep the local query out of registration and scheduling state.
