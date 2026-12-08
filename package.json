@@ -1,6 +1,6 @@
 {
   "name": "tr-plugin-project-manager",
-  "version": "0.2.1",
+  "version": "0.2.3",
   "private": true,
   "type": "module",
   "description": "Read registered repositories' project docs and coordinate Metaharness runs through verified completion.",

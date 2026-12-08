@@ -59,6 +59,15 @@ test('Project Manager follows the durable original parent after the historical a
   fixture.progress = { ok: false, error: 'No recorded job events' };
   await assert.rejects(client.inspect(id), /No recorded job events/);
 
+  fixture.progress = {
+    ok: true,
+    job: { id, operation: 'orchestrate' },
+    status: { state: 'cancelled', result: { job: id, ok: false, cancelled: true } },
+  };
+  assert.deepEqual(await client.inspect(id), { state: 'cancelled', reason: 'Metaharness cancelled the parent.' });
+  fixture.progress.status.result.job = 'other-parent';
+  assert.deepEqual(await client.inspect(id), { state: 'waiting', reason: 'First attempt' });
+
   fixture.progress = { ok: true, job: { id, operation: 'orchestrate' }, status: { state: 'failed' } };
   fixture.historical = { ...historical, result: null };
   assert.deepEqual(await client.inspect(id), { state: 'waiting', reason: 'Metaharness has no confirmed terminal result for the original parent.' });

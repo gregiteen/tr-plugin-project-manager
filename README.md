@@ -66,7 +66,7 @@ Peers install it with `npx total-recall plugin install peer:<this-node>/project-
 ## Features
 
 - **Identifier**: `project-manager`
-- **Version**: 0.2.2
+- **Version**: 0.2.3
 - **Use case**: project management
 - **CLI Command**: `npx total-recall project-manager`
 
