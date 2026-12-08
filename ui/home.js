@@ -115,6 +115,11 @@ class ProjectManagerHome extends HTMLElement {
         const job = project.job;
         const reason = project.statusReason || (project.reason !== job?.reason ? project.reason : null) || project.tasks?.next;
         if (reason) row.append(element('p', reason, 'muted'));
+        const closure = project.closure;
+        if (closure && !closure.terminal) {
+          const open = closure.checks.filter(item => !item.ok).map(item => item.label);
+          row.append(element('p', `Closure ${closure.state}: ${open.length ? open.join('; ') : 'pending'}`, 'muted'));
+        }
         if (job) {
           const phase = job.state === 'cancelled' ? 'canceled' : job.state;
           const detail = element('p', null, 'muted');

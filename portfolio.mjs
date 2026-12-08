@@ -41,6 +41,27 @@ function directoryEntries(directory) {
   return readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
 }
 
+const DEPLOY_MARKER = /^[ \t]*(?:>[ \t]*)?(?:\*\*[ \t]*)?(?:deploy|deployment)(?:[ \t]*\*\*)?[ \t]*[:=][ \t]*(?:\*\*)?[ \t]*(.+?)[ \t]*\**[ \t]*$/im;
+
+/**
+ * Read the project's deployment decision. A job closes its deployment item only on
+ * recorded evidence, on an explicitly authorized hold, or on a recorded "none" —
+ * so the project documents must state which one applies.
+ */
+export function deploymentDecision(bodies = {}) {
+  for (const kind of ['PROJECT_TRACKER', 'DEVELOPMENT_PLAN', 'PRD', 'ARCHITECTURE', 'AUDIT']) {
+    const found = DEPLOY_MARKER.exec(bodies[kind] ?? '');
+    if (!found) continue;
+    const text = found[1].replace(/\s+/g, ' ').trim();
+    if (/^(?:not required|none|no|n\/a|not applicable|nothing)\b/i.test(text)) return { decision: 'none', text };
+    const hold = /^(?:authorized[ \t]+)?(?:hold|held|deferred|on hold)\b[\s:—–-]*(.*)$/i.exec(text);
+    if (hold) return { decision: 'hold', reason: hold[1].trim() || text, text };
+    if (/^(?:required|yes|needed|pending)\b/i.test(text)) return { decision: 'required', text };
+    return { decision: 'unknown', text };
+  }
+  return { decision: null, text: null };
+}
+
 function trackerEvidence(markdown) {
   const tasks = [];
   let heading = '';
@@ -99,6 +120,10 @@ function readSuite(folder, name, lane) {
     ...tasks.map(({ text, done, heading }) => [text, done, heading]),
     auditComplete, evidence, lane,
   ])).digest('hex');
+  // Closure compares the full document set, including Action Log prose, so a
+  // submission that only appended its verification row still counts as an update.
+  const documentDigest = createHash('sha256').update(JSON.stringify(
+    documents.map(kind => bodies[kind] ?? ''))).digest('hex');
   const blocked = lane === 'blocked'
     || /^\s*(?:>\s*)?\**(?:project )?status\**\s*:\**\s*(?:🚫\s*)?(?:blocked|on hold|deferred)\b/im.test(tracker);
   const scoped = Boolean(bodies.PRD?.trim() || pending.length || (lane !== 'backlog' && bodies.AUDIT?.trim()));
@@ -119,7 +144,8 @@ function readSuite(folder, name, lane) {
     issue = 'needs-scope';
     reason = 'Project documents contain no scoped work.';
   }
-  return { folder, name, lane, state, reason, issue, suite, missing, revision, verified,
+  return { folder, name, lane, state, reason, issue, suite, missing, revision, documentDigest, verified, evidence,
+    deployment: deploymentDecision(bodies),
     tasks: { total: tasks.length, done: tasks.length - pending.length, pending: pending.length, next: pending[0]?.text ?? null } };
 }
 

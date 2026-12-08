@@ -2,8 +2,8 @@
   "$schema": "https://github.com/gregiteen/total-recall/blob/main/metadata.plugin.schema.json",
   "id": "project-manager",
   "name": "Project Manager",
-  "version": "0.2.1",
-  "description": "Read registered repositories' project docs and coordinate Metaharness runs through verified completion.",
+  "version": "0.2.2",
+  "description": "The sanctioned front door for project work: resolve the owning project, submit one brief to the Metaharness orchestrator, and track it until the changes are deployed and the documents are updated.",
   "license": "MIT",
   "auth": {
     "plugin": "auth",
@@ -14,7 +14,7 @@
     "session_verification": true
   },
   "gate": {
-    "tasks": ["Inspect documented project status across registered repositories", "Run Metaharness until documented projects are verified complete"],
+    "tasks": ["Inspect documented project status across registered repositories", "Submit one orchestration brief per objective and track it to deployed and docs-updated closure"],
     "owned_commands": []
   },
   "use_cases": [
@@ -60,7 +60,7 @@
       },
       {
         "name": "run",
-        "description": "Run Metaharness and reconcile project docs until the work is complete or blocked",
+        "description": "Submit one orchestration brief and track it until deployed and docs-updated",
         "effect": "write",
         "output": "json",
         "terminal_only": true,
@@ -69,6 +69,7 @@
         "args": [
           { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
           { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
+          { "name": "objective", "flag": "--objective", "label": "Operator objective for one resolved project", "type": "string" },
           { "name": "execute", "flag": "--execute", "label": "Start real Metaharness work", "type": "boolean" },
           { "name": "once", "flag": "--once", "label": "Run a single reconciliation pass", "type": "boolean" },
           { "name": "background", "flag": "--background", "label": "Continue with the selected node's Project Manager task", "type": "boolean" },

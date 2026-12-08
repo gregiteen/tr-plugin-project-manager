@@ -22,3 +22,7 @@ rounded: { sm: 4px, md: 8px }
 Display dispatch and dependency status above project counts and the repository list. Keep each project's next task or verification gap with its status. Show the job ID and last recorded job state on a separate line.
 
 Use charcoal teal surfaces, mint focus outlines, and readable light text. State names carry meaning independently of color. The repository filter and refresh button have visible keyboard focus and a 44-pixel touch target. Stack them on narrow screens. Use a polite status region while loading and an alert for read failures. Avoid animations on refresh.
+
+## Closure on the Home surface
+
+The Home surface states the process above every list: a job enters through Project Manager, Project Manager submits it to the orchestrator, and the run stays open until the changes are deployed and the documents are updated. Show the closure verdict for the latest submission beside the project status, and list the unmet checklist items by name — orchestrator result, full gate, review and landing, project documents, deployment. Never render `Complete` for a project whose closure is still open, and never hide a missing item behind a generic status: render `Awaiting orchestrator`, `Gate pending`, `Awaiting landing`, `Held for authorization`, `Docs pending`, `Awaiting deploy` and `Lost orchestration job` verbatim, with the recorded reason. A lost job is shown as an alert, not as progress. Keep the open-item count in the totals row so an operator can see the final step is still pending at a glance.

@@ -7,6 +7,12 @@ import { discoverPortfolio } from '../portfolio.mjs';
 import { initialState, portfolioReport, runPortfolio } from '../coordinator.mjs';
 import { PluginStateStore } from 'total-recall-brain/src/core/plugin-state-store.mjs';
 
+// A real orchestrator reports gate, review and landing evidence; without it a job
+// can never close, which the closure tests cover separately.
+const finished = { state: 'finished', evidence: { ok: true, executed: true,
+  gate: { passed: true, tier: 'full' }, review: { review: { verdict: 'APPROVE' } },
+  landing: { verified: true, commit: 'a'.repeat(40) } } };
+
 const verification = [
   '## Final phase — Verification',
   '- [x] Run acceptance checks',
@@ -26,7 +32,7 @@ function fixture(t) {
     const project = path.join(repoPath, 'docs/projects', lane, name);
     mkdirSync(project, { recursive: true });
     for (const [kind, content] of Object.entries({
-      AUDIT: '**Audit Status**: Complete', PRD: 'Scoped work', ARCHITECTURE: 'Design',
+      AUDIT: '**Audit Status**: Complete', PRD: 'Scoped work\nDeploy: none', ARCHITECTURE: 'Design',
       DEVELOPMENT_PLAN: 'Implementation', PROJECT_TRACKER: tracker,
     })) writeFileSync(path.join(project, `${name}_${kind}.md`), content);
     return project;
@@ -137,7 +143,7 @@ test('resumes an existing job and keeps dispatching through partial and cross-re
       if (run === 'alpha-1') writeFileSync(path.join(a, 'FIRST_PROJECT_TRACKER.md'), '- [x] Initial work\n- [ ] Follow-up');
       if (run === 'alpha-2') data.complete(a);
       if (run === 'beta-1') data.complete(b);
-      return { state: 'finished' };
+      return finished;
     },
   } };
   await runPortfolio({ ...options, singlePass: true });
@@ -160,7 +166,7 @@ test('holds duplicate dispatch while an approval is pending and advances other r
     async inspect(id) {
       if (id === 'alpha') return { state: 'waiting', reason: 'Approval required' };
       data.complete(b);
-      return { state: 'finished' };
+      return finished;
     },
   } });
   assert.deepEqual(starts, ['alpha', 'beta']);
@@ -199,7 +205,7 @@ test('consolidates a multi-project repository into one master, then works the ma
       } else {
         data.complete(path.join(data.root, 'beta/docs/projects/in-progress/SOLO'));
       }
-      return { state: 'finished' };
+      return finished;
     },
   } });
   assert.deepEqual(briefs.map(item => item.repo), ['alpha', 'beta', 'alpha']);
@@ -237,7 +243,7 @@ test('recovers a dispatch by the recorded title when the acknowledgement is lost
   const result = await runPortfolio({ discover: data.discover, store, metaharness: {
     async start(_repo, _brief, offered) { assert.equal(title, undefined); title = offered; throw new Error('Disconnected'); },
     async find(recorded) { return recorded === title ? 'recovered' : null; },
-    async inspect(id) { assert.equal(id, 'recovered'); data.complete(project); return { state: 'finished' }; },
+    async inspect(id) { assert.equal(id, 'recovered'); data.complete(project); return finished; },
   } });
   assert.equal(result.complete, true);
   assert.equal(store.read().jobs[0].id, 'recovered');

@@ -1,24 +1,29 @@
 ---
 name: project-manager
 description: "Coordinate Metaharness to complete documented projects across registered repositories."
-version: 0.2.1
+version: 0.2.2
 repo_scoped: false
 ---
 
 # Project Manager
 
-Read registered checkouts and follow the five-document project-management workflow. Use Project Manager to advance scoped work and Metaharness to execute it. Keep completed, archived, and explicitly deferred work closed unless the operator reopens it.
+**The Project Manager plugin owns all project documentation, and everything is documented.** Read the project docs for the full context of every project before acting, and record everything in them. Every change, decision, command, failure, verification, gate result, lock wait and delegated verdict is appended to the owning project's tracker **as it happens** — never after the fact, never only in chat, never only in a scratch file. A project's document set is `docs/projects/<state>/<PROJECT>/`: **AUDIT**, **PRD**, **ARCHITECTURE**, **DEVELOPMENT_PLAN** and **PROJECT_TRACKER**, with the Action Log as the tracker's final section. No agent and no other plugin keeps a rival copy. Saved as the invariant `project-manager-owns-docs-and-document-everything` in the global brain.
+
+Read registered checkouts and follow the five-document project-management workflow. Project Manager is the sanctioned front door for project work: hand it the objective, and it resolves the owning project, submits one brief to the Metaharness orchestrator, records the orchestration job ID and tracks that job until the changes are deployed and the documents are updated. Project Manager never routes, dispatches, resumes or forks a worker itself. Keep completed, archived, and explicitly deferred work closed unless the operator reopens it.
 
 ```bash
 total-recall project-manager status --json
 total-recall project-manager plan --repo <registered-repo> --json
 total-recall project-manager verify --repo <registered-repo> --project <name> --node <sanctioned-node> --json
 total-recall project-manager run --execute
+total-recall project-manager run --repo <registered-repo> --project <name> --objective "<what to achieve>" --execute
 ```
+
+A submission closes only when the orchestrator result is `ok` and `executed`, the configured full gate passed with evidence, review completed and the landing is authorized and completed, the project's AUDIT, PRD, ARCHITECTURE, DEVELOPMENT_PLAN and PROJECT_TRACKER (including the Action Log) match the shipped reality, and deployment is evidenced or explicitly held. Until then the project reports a specific non-terminal state — `awaiting-orchestration`, `gate-pending`, `awaiting-landing`, `held-for-authorization`, `docs-pending` or `awaiting-deploy` — with the reason. A job that vanishes reports `lost` and keeps its claim.
 
 Use `verify` for focused gates on work already assigned directly. Run it on the sanctioned node and join each invocation before starting the next. It returns the Code Quality receipt for the configured fast tier.
 
-Use `--repo` and `--project` to narrow scope. Use `--once` to advance one pass and return. A later run reconciles existing job IDs before starting more work. Metaharness owns harness choice, review, recovery and landing. The coordinator requires checked tracker tasks, audit and verification evidence, and the completed folder before reporting verified completion.
+Use `--repo` and `--project` to narrow scope. Use `--objective` to submit one operator objective for the one project it resolves — one brief, never a second dispatcher. Use `--once` to advance one pass and return. A later run reconciles existing job IDs before starting more work. Metaharness owns harness choice, review, recovery and landing. The coordinator requires checked tracker tasks, audit and verification evidence, and the completed folder before reporting verified completion, and it re-reads a submission whose closure is still open on every pass. Record the deployment decision in the project documents as `Deploy: required`, `Deploy: none`, or `Deploy: authorized hold — <reason>`; without one the submission stays `awaiting-deploy`.
 
 Place the Project Manager task on one Total Recall daemon node before executing work. Run execution commands there so they share the same SSSS ledger. Add `--background` to arm automatic dispatch. Without a campaign, the scheduler only refreshes existing receipts. Use `stop` to disarm future dispatch and Metaharness itself to cancel a particular job. Use `--retry-blocked` after a recorded failure has been addressed. Quota, review and unresolved launch receipts keep ownership of the project and reserve its repository. A disabled Metaharness leaves claims intact and pauses receipt reads until the next enabled pass. Follow the original parent through `total-recall meta-harness watch <job-id> --json`.
 

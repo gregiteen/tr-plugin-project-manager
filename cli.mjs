@@ -18,7 +18,8 @@ const commands = {
   status: readScope,
   plan: readScope,
   verify: { ...scope, node: { type: 'string' } },
-  run: { ...scope, execute: { type: 'boolean' }, once: { type: 'boolean' }, background: { type: 'boolean' }, 'retry-blocked': { type: 'boolean' } },
+  run: { ...scope, execute: { type: 'boolean' }, once: { type: 'boolean' }, background: { type: 'boolean' },
+    'retry-blocked': { type: 'boolean' }, objective: { type: 'string' } },
   reconcile: { json: { type: 'boolean' } },
   stop: { json: { type: 'boolean' } },
 };
@@ -55,8 +56,8 @@ function outputReport(result, detailed) {
   if (detailed) return result;
   return { ...result, repositories: result.repositories.map(row => ({
     name: row.name, path: row.path, error: row.error,
-    projects: row.projects.map(({ name, lane, state, status, statusLabel, statusReason, reason, tasks, job }) =>
-      ({ name, lane, state, status, statusLabel, statusReason, reason, tasks, job })),
+    projects: row.projects.map(({ name, lane, state, status, statusLabel, statusReason, reason, tasks, job, closure }) =>
+      ({ name, lane, state, status, statusLabel, statusReason, reason, tasks, job, closure })),
   })) };
 }
 
@@ -77,12 +78,14 @@ export async function run(argv = []) {
   const json = args.includes('--json');
   try {
     if (args.includes('--help') || subcommand === 'help' || subcommand === '--help') {
-      console.log('Usage: total-recall project-manager <status|plan|verify|run|reconcile|stop> [--json]\nStatus and plan accept --checkout PATH for local project documents.\nVerify: supply --repo, --project and the sanctioned --node for focused Code Quality gates.\nRun: add --execute to dispatch Metaharness; use --once for one pass or --background for selected-node reconciliation.');
+      console.log('Usage: total-recall project-manager <status|plan|verify|run|reconcile|stop> [--json]\nStatus and plan accept --checkout PATH for local project documents.\nVerify: supply --repo, --project and the sanctioned --node for focused Code Quality gates.\nRun: add --execute to submit one orchestration brief; --objective "..." submits one operator objective for one resolved project.\nUse --once for one pass or --background for selected-node reconciliation. Project Manager is the sanctioned front door: it resolves the project, records the orchestration job ID and tracks it until the changes are deployed and the documents are updated.');
       return;
     }
     if (!Object.hasOwn(commands, subcommand)) throw new Error(`Unknown Project Manager command ${subcommand}`);
     const { values } = parseArgs({ args, options: commands[subcommand] });
-    if ((values.once || values.background || values['retry-blocked']) && !values.execute) throw new Error('Pass --execute to change orchestration state');
+    if ((values.once || values.background || values['retry-blocked'] || values.objective !== undefined) && !values.execute) {
+      throw new Error('Pass --execute to change orchestration state');
+    }
     const store = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'portfolio'), 'project-manager');
     if (subcommand === 'stop') {
       await requireLocalTaskPlacement();
@@ -115,6 +118,7 @@ export async function run(argv = []) {
         result = await runPortfolio({ discover, store, metaharness: metaharnessClient(),
           signal: controller.signal, singlePass: subcommand === 'reconcile' || values.once || values.background,
           scope: selected, identify, authorize: requireLocalTaskPlacement, reconcileCampaign: subcommand === 'reconcile',
+          objective: values.objective ?? null,
           retryBlocked: values['retry-blocked'],
           campaign: values.background ? { scope: selected, startedAt: new Date().toISOString() } : undefined,
           onEvent: event => { if (!json) console.error(`${event.project} ${event.state}${event.job ? ` · ${event.job}` : ''}`); },
@@ -157,7 +161,9 @@ export async function run(argv = []) {
         for (const project of repo.projects.filter(item => item.status !== 'complete' || item.job)) {
           const reason = project.statusReason || project.reason || project.tasks?.next;
           const job = project.job?.id ? ` · Job ${project.job.id} (${project.job.state})` : '';
-          console.log(`${repo.name} / ${project.name} · ${project.statusLabel}${reason ? ` · ${reason}` : ''}${job}`);
+          const open = project.closure && !project.closure.terminal
+            ? ` · Closure ${project.closure.state}: ${project.closure.checks.filter(item => !item.ok).map(item => item.id).join(', ') || 'pending'}` : '';
+          console.log(`${repo.name} / ${project.name} · ${project.statusLabel}${reason ? ` · ${reason}` : ''}${job}${open}`);
         }
       }
     }

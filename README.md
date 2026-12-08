@@ -1,6 +1,10 @@
 # Project Manager
 
-Project Manager reads project docs across registered repositories and keeps dispatching unfinished work to Metaharness. The coordinator checks the landed tracker after each job and continues when verified work remains.
+Project Manager is the sanctioned front door for project work. A caller hands it an objective; Project Manager resolves the owning project, submits **one** brief to the Metaharness orchestrator, records the orchestration job ID, and tracks that job to the real final step — the changes deployed and the documentation updated. It never calls route, dispatch, resume or fork itself, and it never starts a second dispatcher.
+
+```
+job → project manager → orchestrator → tracked until deployed + docs updated
+```
 
 ## Run the portfolio
 
@@ -8,9 +12,36 @@ Project Manager reads project docs across registered repositories and keeps disp
 total-recall project-manager status --json
 total-recall project-manager plan
 total-recall project-manager run --execute
+total-recall project-manager run --repo <repo> --project <name> --objective "<what to achieve>" --execute
 ```
 
-Use `--repo` and `--project` to narrow the scope. Add `--once` for one reconciliation pass. Restarting the command resumes from the saved Metaharness job IDs. Outstanding blockers produce a nonzero foreground exit. The status command includes each blocker. If several historical parents still hold a project, status shows the first outstanding receipt and lists the other active attempts in JSON.
+Use `--repo` and `--project` to narrow the scope. `--objective` submits one operator objective for the one project it resolves and keeps tracking that submission; it never fans out to a second brief. Add `--once` for one reconciliation pass. Restarting the command resumes from the saved Metaharness job IDs and recovers an interrupted launch by its recorded tracking title. Outstanding blockers produce a nonzero foreground exit. The status command includes each blocker. If several historical parents still hold a project, status shows the first outstanding receipt and lists the other active attempts in JSON.
+
+## Closure
+
+A submission is complete only when **all** of these hold:
+
+1. **Orchestrator** — the terminal result is `ok` and `executed`.
+2. **Gate** — the configured full gate (`--gate --tier full`) passed, with its evidence recorded.
+3. **Landing** — review completed and the landing is authorized and completed on the default branch.
+4. **Docs** — the owning project's AUDIT, PRD, ARCHITECTURE, DEVELOPMENT_PLAN and PROJECT_TRACKER (including the Action Log) were updated after the submission was claimed and record a verified outcome.
+5. **Deploy** — for deployment work, deployment evidence, or an explicit authorized hold.
+
+Anything short of that reports the first unmet item as a specific non-terminal status with its reason: `awaiting-orchestration`, `gate-pending`, `awaiting-landing`, `held-for-authorization`, `docs-pending`, `awaiting-deploy`. A submission that never reaches a terminal receipt reports `failed`, `cancelled`, `waiting` or `awaiting-orchestration` — never `complete`. A job whose durable record vanished reports `lost`, keeps its claim, and is never reported as complete or silently dropped.
+
+The verdict for each item is in the JSON `closure` field (`state`, `terminal`, `reason`, `checks[]`), and `totals.pendingClosure` counts submissions that are still open. `complete` is false while any closure item is open, even when every project document is filed as completed.
+
+### Recording the deployment decision
+
+The owning project documents must state the deployment decision on its own line, in the tracker, development plan, PRD, architecture or audit:
+
+```md
+Deploy: required
+Deploy: none
+Deploy: authorized hold — awaiting the release window
+```
+
+Without one of those, a submission that has passed the gate and landed stays `awaiting-deploy`. A hold is reported as `held-for-authorization`; it satisfies the deploy item without pretending the deployment happened.
 
 Select the coordinator that has the registered checkouts and runs the Total Recall daemon. Place the plugin task there with `total-recall automations place project-manager --node <recorded-hostname> --task reconcile`. Run `run --execute`, `reconcile`, and `stop` on that node. Without a campaign the scheduler only reconciles existing job receipts. To arm automatic dispatch, invoke `run --execute --background` on the coordinator. `stop` pauses automatic dispatch and leaves in-flight jobs under Metaharness control.
 
@@ -18,7 +49,7 @@ Each new submission first claims the project in the coordinator's SSSS portfolio
 
 For rollout, retire other Project Manager writers and preserve the existing portfolio ledger and Metaharness parent receipts on the selected node. The atomic claim applies to commands sharing that coordinator's local SSSS document. Keep one placement across the mesh. Before transferring authority, stop the campaign, quiesce the old writer, and account for its outstanding parent receipts and launch marks on the destination.
 
-Project Manager honors paused work and keeps archived work closed. The CLI and Home distinguish verification gaps, missing scope, cancellations, holds and waiting receipts. JSON consumers can use `statusCounts`, project `status` and `statusLabel`, and the separate `jobCounts`, `job` and `execution` fields. The existing `state` and `totals` fields retain their routing meanings. New completion requires the full five-file suite, a completed audit, checked tasks including verification, and a recorded verification result in the completed folder.
+Project Manager honors paused work and keeps archived work closed. The CLI and Home distinguish verification gaps, missing scope, cancellations, holds, waiting receipts and every open closure item. JSON consumers can use `statusCounts`, project `status` and `statusLabel`, the project `closure` checklist, and the separate `jobCounts`, `job` and `execution` fields. The existing `state` and `totals` fields retain their routing meanings. A completed project still requires the full five-file suite, a completed audit, checked tasks including verification, and a recorded verification result in the completed folder — and completion is reported only when the latest submission's closure also holds.
 
 When Metaharness is disabled, Project Manager preserves existing claims and declines new work. The next scheduled pass can read those receipts when the dependency is enabled again.
 
@@ -35,13 +66,13 @@ Peers install it with `npx total-recall plugin install peer:<this-node>/project-
 ## Features
 
 - **Identifier**: `project-manager`
-- **Version**: 0.2.0
+- **Version**: 0.2.2
 - **Use case**: project management
 - **CLI Command**: `npx total-recall project-manager`
 
 ## Using this from an agent
 
-Use `plan` to read the pending work and `run --execute` to coordinate explicitly authorized work. Check `status` for job IDs, current tracker state, and reasons a project could not advance. Project Manager uses the shared Total Recall registry, Auth-backed host UI, and Metaharness job records.
+Hand Project Manager the objective: `run --repo <repo> --project <name> --objective "<what to achieve>" --execute`. Do not call `meta-harness orchestrate` directly for project work, and do not pick a harness or a model. Use `plan` to read the pending work before an authorized submission. Check `status` for job IDs, the current tracker state, the open closure items, and the reason a submission has not closed. Project Manager resolves the project, submits one brief, records the orchestration job ID and tracks it to deployed-and-documented closure. Project Manager uses the shared Total Recall registry, Auth-backed host UI, and Metaharness job records.
 
 ## Authoring generative UI
 

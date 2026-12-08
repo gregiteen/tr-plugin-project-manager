@@ -88,7 +88,7 @@ function fixture(t) {
         if (command !== 'orchestrate' || !flags.includes('--execute') || !flags.includes('--background')) throw new Error('Unexpected fixture invocation');
         const id = 'fixture-' + process.pid;
         const title = flags[flags.indexOf('--title') + 1];
-        fs.appendFileSync(fixturePath('starts.jsonl'), JSON.stringify({id, title, repo: process.cwd()}) + '\n');
+        fs.appendFileSync(fixturePath('starts.jsonl'), JSON.stringify({id, title, brief: target, repo: process.cwd()}) + '\n');
         if (process.env.PM_TEST_HOLD_LAUNCH) {
           while (!fs.existsSync(fixturePath('release-launch'))) await delay(20);
         }
@@ -342,8 +342,41 @@ test('native legacy adoption keeps earlier quota and review parents active behin
   f.putReceipts(Object.fromEntries(remaining.map(id => [id, receipt(id, { parent: 'waiting' })])));
   const alreadyWatched = f.watches().length;
   okay(await f.call(['run', '--execute', '--once']));
-  assert.deepEqual(f.watches().slice(alreadyWatched).sort(), remaining.sort());
+  // Every newly started parent is read back by its exact receipt. A parent whose
+  // closure is still open is also re-read on each pass.
+  assert.deepEqual(f.watches().slice(alreadyWatched).filter(id => remaining.includes(id)).sort(), remaining.sort());
   assert.equal(f.starts().length, 2);
+});
+
+test('native objective submissions enter through Project Manager and resolve one project', async t => {
+  const f = fixture(t);
+  f.create('alpha', 'CARD', checkoutId);
+  await f.place();
+
+  const refused = await f.call(['run', '--objective', 'Ship the card']);
+  assert.equal(refused.code, 1);
+  assert.match(refused.body.error, /Pass --execute to change orchestration state/);
+  assert.deepEqual(f.starts(), []);
+
+  f.create('alpha', 'OTHER');
+  const ambiguous = await f.call(['run', '--objective', 'Ship the card', '--execute', '--once']);
+  assert.equal(ambiguous.code, 1);
+  assert.match(ambiguous.body.error, /Narrow the scope with --repo or --project/);
+  assert.deepEqual(f.starts(), [], 'an unresolved objective never submits');
+
+  const result = okay(await f.call(['run', '--repo', 'alpha', '--project', 'CARD',
+    '--objective', 'Ship the card with a gated landing', '--execute', '--once']));
+  const launches = f.starts();
+  assert.equal(launches.length, 1, 'one objective produces one submission');
+  assert.match(launches[0].title, /^Project Manager [0-9a-f-]{36}$/);
+  assert.match(launches[0].brief, /^Project Manager assignment for CARD in /);
+  assert.match(launches[0].brief, /Objective for this submission: Ship the card with a gated landing/);
+  assert.match(launches[0].brief, /Phase 1 — Analyze the code and docs\./);
+  assert.match(launches[0].brief, /closes only when the orchestrator result is ok and executed/);
+  const card = result.repositories[0].projects.find(project => project.name === 'CARD');
+  assert.equal(card.job.id, launches[0].id, 'the orchestration job ID is recorded for the resolved project');
+  assert.equal(f.state().jobs.length, 1);
+  assert.equal(f.state().jobs[0].objective, 'Ship the card with a gated landing');
 });
 
 test('native scoped run and scheduled reconcile read only selected repositories and their siblings in a 186-row ledger', async t => {
@@ -380,7 +413,9 @@ test('native scoped run and scheduled reconcile read only selected repositories 
   assert.deepEqual(f.starts(), []);
 
   okay(await f.scheduledReconcile());
-  assert.deepEqual(f.watches().slice(watched.length), [other.id]);
+  const reread = f.watches().slice(watched.length);
+  assert.ok(reread.includes(other.id), 'the unresolved sibling is read again');
+  assert.ok(reread.every(id => watched.includes(id)), `only the scoped repositories are read: ${reread}`);
   state = f.state();
   assert.deepEqual(state.jobs.slice(15), unrelated);
   assert.deepEqual(state.blockers, blockers);
