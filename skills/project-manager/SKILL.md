@@ -1,7 +1,7 @@
 ---
 name: project-manager
 description: "Coordinate Metaharness to complete documented projects across registered repositories."
-version: 0.2.4
+version: 0.2.5
 repo_scoped: false
 ---
 

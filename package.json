@@ -1,6 +1,6 @@
 {
   "name": "tr-plugin-project-manager",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "private": true,
   "type": "module",
   "description": "Read registered repositories' project docs and coordinate Metaharness runs through verified completion.",
@@ -11,10 +11,10 @@
     "validate": "ssss conformance --engine"
   },
   "dependencies": {
-    "@gregiteen/ssss-cli": "0.14.8"
+    "@gregiteen/ssss-cli": "0.15.0"
   },
   "devDependencies": {
-    "total-recall-brain": "3.52.24"
+    "total-recall-brain": "3.52.25"
   },
   "license": "MIT"
 }
