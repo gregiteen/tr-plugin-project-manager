@@ -87,9 +87,10 @@ export function metaharnessClient(projectRoot = process.cwd()) {
       }
       return { state: 'enabled' };
     },
-    async start(repo, brief, title) {
+    async start(repo, brief, title, { manual = false } = {}) {
       const result = await command('orchestrate', [brief, '--title', title, '--cwd', repo.path,
-        '--execute', '--background', '--gate', '--tier', 'full', '--auto-review'], repo.path);
+        '--execute', '--background', '--gate', '--tier', 'full', '--auto-review',
+        ...(manual ? ['--manual'] : [])], repo.path);
       if (result.background !== true || typeof result.job !== 'string' || !result.job) throw new Error('Metaharness did not confirm background dispatch');
       return result.job;
     },

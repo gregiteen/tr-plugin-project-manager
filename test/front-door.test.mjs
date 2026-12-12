@@ -96,6 +96,7 @@ test('the objective front door submits one brief and only ever orchestrates or w
   assert.deepEqual(calls.map(call => call.subcommand), ['orchestrate']);
   const [submission] = calls;
   assert.ok(submission.args.includes('--execute') && submission.args.includes('--background'), 'the brief is executed in the background');
+  assert.ok(submission.args.includes('--manual'), 'an explicit operator objective is marked as manual');
   const gate = submission.args.indexOf('--gate');
   assert.deepEqual(submission.args.slice(gate, gate + 4), ['--gate', '--tier', 'full', '--auto-review']);
   const brief = submission.args[0];

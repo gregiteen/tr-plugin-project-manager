@@ -2,7 +2,7 @@
   "$schema": "https://github.com/gregiteen/total-recall/blob/main/metadata.plugin.schema.json",
   "id": "project-manager",
   "name": "Project Manager",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "The sanctioned front door for project work: resolve the owning project, submit one brief to the Metaharness orchestrator, and track it until the changes are deployed and the documents are updated.",
   "license": "MIT",
   "auth": {
@@ -14,7 +14,10 @@
     "session_verification": true
   },
   "gate": {
-    "tasks": ["Inspect documented project status across registered repositories", "Submit one orchestration brief per objective and track it to deployed and docs-updated closure"],
+    "tasks": [
+      "Inspect documented project status across registered repositories",
+      "Submit one orchestration brief per objective and track it to deployed and docs-updated closure"
+    ],
     "owned_commands": []
   },
   "use_cases": [
@@ -30,9 +33,24 @@
         "effect": "read",
         "output": "json",
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout to inspect", "type": "string" },
-          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout to inspect",
+            "type": "string"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Project name",
+            "type": "string"
+          }
         ]
       },
       {
@@ -41,9 +59,24 @@
         "effect": "read",
         "output": "json",
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout to inspect", "type": "string" },
-          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout to inspect",
+            "type": "string"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Project name",
+            "type": "string"
+          }
         ]
       },
       {
@@ -53,9 +86,24 @@
         "output": "json",
         "terminal_only": true,
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
-          { "name": "node", "flag": "--node", "label": "Sanctioned Mesh node", "type": "string" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Project name",
+            "type": "string"
+          },
+          {
+            "name": "node",
+            "flag": "--node",
+            "label": "Sanctioned Mesh node",
+            "type": "string"
+          }
         ]
       },
       {
@@ -67,13 +115,48 @@
         "timeout_ms": 600000,
         "cli_timeout_ms": 5400000,
         "args": [
-          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
-          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
-          { "name": "objective", "flag": "--objective", "label": "Operator objective for one resolved project", "type": "string" },
-          { "name": "execute", "flag": "--execute", "label": "Start real Metaharness work", "type": "boolean" },
-          { "name": "once", "flag": "--once", "label": "Run a single reconciliation pass", "type": "boolean" },
-          { "name": "background", "flag": "--background", "label": "Continue with the selected node's Project Manager task", "type": "boolean" },
-          { "name": "retryBlocked", "flag": "--retry-blocked", "label": "Retry recorded failures", "type": "boolean" }
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Project name",
+            "type": "string"
+          },
+          {
+            "name": "objective",
+            "flag": "--objective",
+            "label": "Operator objective for one resolved project",
+            "type": "string"
+          },
+          {
+            "name": "execute",
+            "flag": "--execute",
+            "label": "Start real Metaharness work",
+            "type": "boolean"
+          },
+          {
+            "name": "once",
+            "flag": "--once",
+            "label": "Run a single reconciliation pass",
+            "type": "boolean"
+          },
+          {
+            "name": "background",
+            "flag": "--background",
+            "label": "Continue with the selected node's Project Manager task",
+            "type": "boolean"
+          },
+          {
+            "name": "retryBlocked",
+            "flag": "--retry-blocked",
+            "label": "Retry recorded failures",
+            "type": "boolean"
+          }
         ]
       },
       {
@@ -106,7 +189,10 @@
     }
   ],
   "reuse": {
-    "commands": ["total-recall meta-harness orchestrate", "total-recall meta-harness watch"],
+    "commands": [
+      "total-recall meta-harness orchestrate",
+      "total-recall meta-harness watch"
+    ],
     "owned": "Discovers registered project suites and reconciles Metaharness execution with verified project completion."
   },
   "branding": {
@@ -122,7 +208,13 @@
     "home": "portfolio",
     "design_tokens": "DESIGN.md",
     "elements": [
-      { "id": "portfolio", "kind": "panel", "tag": "tr-project-manager-home", "module": "ui/home.js", "description": "Registered project progress and Metaharness run status" }
+      {
+        "id": "portfolio",
+        "kind": "panel",
+        "tag": "tr-project-manager-home",
+        "module": "ui/home.js",
+        "description": "Registered project progress and Metaharness run status"
+      }
     ]
   },
   "skills": [

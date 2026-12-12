@@ -402,7 +402,8 @@ export async function runPortfolio({ discover, store, metaharness, wait = delay,
           state.jobs.push(attempt);
           save(); // No external submission until the canonical project claim is committed.
           try {
-            attempt.id = await metaharness.start(next.repository, brief, attempt.title);
+            attempt.id = await metaharness.start(next.repository, brief, attempt.title,
+              { manual: Boolean(objective && !campaign && !reconcileCampaign) });
             attempt.state = 'running';
           } catch (error) {
             attempt.reason = error.message;

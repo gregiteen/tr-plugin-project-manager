@@ -1,7 +1,7 @@
 ---
 name: project-manager
 description: "Coordinate Metaharness to complete documented projects across registered repositories."
-version: 0.2.3
+version: 0.2.4
 repo_scoped: false
 ---
 
@@ -9,7 +9,7 @@ repo_scoped: false
 
 **The Project Manager plugin owns all project documentation, and everything is documented.** Read the project docs for the full context of every project before acting, and record everything in them. Every change, decision, command, failure, verification, gate result, lock wait and delegated verdict is appended to the owning project's tracker **as it happens** — never after the fact, never only in chat, never only in a scratch file. A project's document set is `docs/projects/<state>/<PROJECT>/`: **AUDIT**, **PRD**, **ARCHITECTURE**, **DEVELOPMENT_PLAN** and **PROJECT_TRACKER**, with the Action Log as the tracker's final section. No agent and no other plugin keeps a rival copy. Saved as the invariant `project-manager-owns-docs-and-document-everything` in the global brain.
 
-Read registered checkouts and follow the five-document project-management workflow. Project Manager is the sanctioned front door for project work: hand it the objective, and it resolves the owning project, submits one brief to the Metaharness orchestrator, records the orchestration job ID and tracks that job until the changes are deployed and the documents are updated. Project Manager never routes, dispatches, resumes or forks a worker itself. Keep completed, archived, and explicitly deferred work closed unless the operator reopens it.
+Read registered checkouts and follow the five-document project-management workflow. Project Manager is the sanctioned front door for project work: hand it the objective, and it resolves the owning project, submits one brief to the Metaharness orchestrator, records the orchestration job ID and tracks that job until the changes are deployed and the documents are updated. An explicit operator objective is marked manual when sent to the orchestrator; portfolio campaigns are not. Project Manager never routes, dispatches, resumes or forks a worker itself. Keep completed, archived, and explicitly deferred work closed unless the operator reopens it.
 
 ```bash
 total-recall project-manager status --json
