@@ -3,7 +3,7 @@
   "id": "project-manager",
   "name": "Project Manager",
   "version": "0.2.5",
-  "description": "The sanctioned front door for project work: resolve the owning project, submit one brief to the Metaharness orchestrator, and track it until the changes are deployed and the documents are updated.",
+  "description": "The sanctioned front door for project work: resolve the owning project, track direct or orchestrated work in its five Project Manager documents and Action Log, and verify closure.",
   "license": "MIT",
   "auth": {
     "plugin": "auth",
@@ -16,7 +16,8 @@
   "gate": {
     "tasks": [
       "Inspect documented project status across registered repositories",
-      "Submit one orchestration brief per objective and track it to deployed and docs-updated closure"
+      "Log direct in-session changes, decisions, and verification evidence to the owning project tracker",
+      "Submit one bounded single-repo orchestration brief when Metaharness is enabled and track it to closure"
     ],
     "owned_commands": []
   },
@@ -77,6 +78,20 @@
             "label": "Project name",
             "type": "string"
           }
+        ]
+      },
+      {
+        "name": "log",
+        "description": "Append a timestamped Action Log entry directly to the owning project tracker without invoking Metaharness",
+        "effect": "write",
+        "output": "json",
+        "args": [
+          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
+          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
+          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
+          { "name": "action", "flag": "--action", "label": "What was done", "type": "string" },
+          { "name": "verification", "flag": "--verification", "label": "Verification evidence", "type": "string" },
+          { "name": "actor", "flag": "--actor", "label": "Actor name", "type": "string" }
         ]
       },
       {

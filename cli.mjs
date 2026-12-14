@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import fs, { realpathSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { hostCore } from './host.mjs';
 import { discoverPortfolio, projectIdentity } from './portfolio.mjs';
@@ -17,6 +17,7 @@ const readScope = { ...scope, checkout: { type: 'string' } };
 const commands = {
   status: readScope,
   plan: readScope,
+  log: { ...readScope, action: { type: 'string' }, verification: { type: 'string' }, actor: { type: 'string' } },
   verify: { ...scope, node: { type: 'string' } },
   run: { ...scope, execute: { type: 'boolean' }, once: { type: 'boolean' }, background: { type: 'boolean' },
     'retry-blocked': { type: 'boolean' }, objective: { type: 'string' } },
@@ -78,7 +79,7 @@ export async function run(argv = []) {
   const json = args.includes('--json');
   try {
     if (args.includes('--help') || subcommand === 'help' || subcommand === '--help') {
-      console.log('Usage: total-recall project-manager <status|plan|verify|run|reconcile|stop> [--json]\nStatus and plan accept --checkout PATH for local project documents.\nVerify: supply --repo, --project and the sanctioned --node for focused Code Quality gates.\nRun: add --execute to submit one orchestration brief; --objective "..." submits one operator objective for one resolved project.\nUse --once for one pass or --background for selected-node reconciliation. Project Manager is the sanctioned front door: it resolves the project, records the orchestration job ID and tracks it until the changes are deployed and the documents are updated.');
+      console.log('Usage: total-recall project-manager <status|plan|log|verify|run|reconcile|stop> [--json]\nStatus, plan, and log accept --checkout PATH or --repo NAME for local project documents.\nLog: append a timestamped Action Log entry directly to the owning project tracker (--action "..." [--verification "..."] [--actor "..."]) without Metaharness.\nVerify: supply --repo, --project and the sanctioned --node for focused Code Quality gates.\nRun: add --execute to submit one orchestration brief when Metaharness is explicitly enabled; direct in-session execution uses status, plan, log, and verify.');
       return;
     }
     if (!Object.hasOwn(commands, subcommand)) throw new Error(`Unknown Project Manager command ${subcommand}`);
@@ -101,6 +102,32 @@ export async function run(argv = []) {
     const registry = () => registrations ??= registered();
     const identify = id => (identity ??= projectIdentity(registry()))(id);
     const discover = scope => discoverPortfolio(checkout ? [{ path: checkout, enabled: true }] : registry(), scope);
+    if (subcommand === 'log') {
+      const action = String(values.action || '').trim();
+      if (!action) throw new Error('log requires --action "<what was done>".');
+      const actor = String(values.actor || process.env.TR_ACTOR || 'Antigravity').trim();
+      const verification = String(values.verification || 'Pending verification').trim();
+      const found = discover(selected);
+      const candidates = found.flatMap(r => (r.projects || []).filter(p => p.lane === 'in-progress').map(p => ({ repo: r, project: p })));
+      if (!candidates.length) throw new Error('No active in-progress project matched the selected scope.');
+      if (candidates.length > 1) throw new Error(`Multiple projects matched (${candidates.map(c => `${c.repo.name}/${c.project.name}`).join(', ')}); pass --repo and --project.`);
+      const { repo, project } = candidates[0];
+      const trackerPath = project.files?.tracker || path.join(repo.path, 'docs', 'projects', 'in-progress', project.name, `${project.name}_PROJECT_TRACKER.md`);
+      const fallbackTracker = path.join(repo.path, 'docs', 'projects', 'in-progress', project.name, 'PROJECT_TRACKER.md');
+      const target = fs.existsSync(trackerPath) ? trackerPath : fallbackTracker;
+      if (!fs.existsSync(target)) throw new Error(`Project tracker not found at ${target}`);
+      const timestamp = new Date().toISOString();
+      const current = fs.readFileSync(target, 'utf8');
+      const hasTable = /\|\s*Timestamp\s*\|/i.test(current);
+      const entry = hasTable
+        ? `\n| ${timestamp} | ${actor} | ${action.replace(/\|/g, '\\|')} | ${verification.replace(/\|/g, '\\|')} |\n`
+        : `\n- ${timestamp} — ${actor}: ${action} (${verification})\n`;
+      const next = /##\s+Action\s+Log/i.test(current) ? `${current.trimEnd()}${entry}` : `${current.trimEnd()}\n\n## Action Log\n${entry}`;
+      fs.writeFileSync(target, next, 'utf8');
+      const out = { ok: true, repo: repo.name, project: project.name, tracker: target, timestamp, actor, action, verification };
+      console.log(json ? JSON.stringify(out) : `Logged to ${repo.name}/${project.name} (${target}).`);
+      return;
+    }
     if (subcommand === 'verify') {
       const verification = await verifyProject(discover, { ...selected, node: values.node });
       console.log(json ? JSON.stringify(verification)
