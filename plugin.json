@@ -104,7 +104,8 @@
             "label": "Sanctioned Mesh node",
             "type": "string"
           }
-        ]
+        ],
+        "timeout_ms": 600000
       },
       {
         "name": "run",
@@ -183,9 +184,10 @@
     {
       "id": "portfolio-reconciliation",
       "intent": "Refresh Project Manager job receipts and advance any armed campaign",
-      "schedule": "* * * * *",
+      "schedule": "0 */6 * * *",
       "command": "reconcile",
-      "placement": "selected-node"
+      "placement": "selected-node",
+      "cost_tier": "frontier"
     }
   ],
   "reuse": {
