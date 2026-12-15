@@ -1,7 +1,7 @@
 ---
 name: project-manager
 description: "Coordinate Metaharness to complete documented projects across registered repositories."
-version: 0.2.5
+version: 0.2.6
 repo_scoped: false
 ---
 
@@ -10,13 +10,14 @@ repo_scoped: false
 **The Project Manager plugin owns all project documentation, and everything is documented.** Read the project docs for the full context of every project before acting, and record everything in them. Every change, decision, command, failure, verification, gate result, lock wait and delegated verdict is appended to the owning project's tracker **as it happens** — never after the fact, never only in chat, never only in a scratch file. A project's document set is `docs/projects/<state>/<PROJECT>/`: **AUDIT**, **PRD**, **ARCHITECTURE**, **DEVELOPMENT_PLAN** and **PROJECT_TRACKER**, with the Action Log as the tracker's final section. No agent and no other plugin keeps a rival copy. Saved as the invariant `project-manager-owns-docs-and-document-everything` in the global brain.
 
 Read registered checkouts and follow the five-document project-management workflow. Project Manager is the sanctioned front door for **both direct in-session work and (when explicitly enabled) Metaharness work**:
-- **Direct execution (default while Metaharness is paused, and for all focused/in-context tasks):** run `status` / `plan` to resolve the owning project, read its five docs (`AUDIT`, `PRD`, `ARCHITECTURE`, `DEVELOPMENT_PLAN`, `PROJECT_TRACKER`), execute the work directly in the repository, run `verify` (or `code-quality run`), and append every change, decision, failure, and verification receipt to the tracker using `total-recall project-manager log --repo <repo> --project <name> --action "..." --verification "..."`.
-- **Metaharness orchestration (only when explicitly enabled by the operator, strictly 1 repo / 1 bounded objective per job):** use `run --execute`. Project Manager never routes, dispatches, resumes or forks a worker itself. Keep completed, archived, and explicitly deferred work closed unless the operator reopens it.
+- **Direct execution (default while Metaharness is paused, and for all focused/in-context tasks):** run `status` / `plan` to resolve the owning project, read its five docs (`AUDIT`, `PRD`, `ARCHITECTURE`, `DEVELOPMENT_PLAN`, `PROJECT_TRACKER`), execute the work directly in the repository, run `verify` (or `code-quality run`), and append every change, decision, failure, and verification receipt (plus `--tick "<task>"` to check off completed tracker boxes) using `total-recall project-manager log --repo <repo> --project <name> --action "..." --outcome "..." --verification "..." --tick "<task>"`.
+- **Metaharness orchestration (only when explicitly enabled by the operator, strictly 1 repo / 1 bounded objective per job, never `moogie_crm`, 30m recent-completion dedup):** use `run --execute`, or toggle per-project opt-in with `total-recall project-manager auto-advance --repo <repo> --project <name> --on|--off`. Project Manager never routes, dispatches, resumes or forks a worker itself. Keep completed, archived, and explicitly deferred work closed unless the operator reopens it.
 
 ```bash
 total-recall project-manager status --json
 total-recall project-manager plan --repo <registered-repo> --json
-total-recall project-manager log --repo <registered-repo> --project <name> --action "<change>" --verification "<evidence>" --json
+total-recall project-manager auto-advance --repo <registered-repo> --project <name> --on --json
+total-recall project-manager log --repo <registered-repo> --project <name> --action "<change>" --outcome "<result>" --verification "<evidence>" --tick "<task-id>" --json
 total-recall project-manager verify --repo <registered-repo> --project <name> --node <sanctioned-node> --json
 ```
 

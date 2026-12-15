@@ -19,7 +19,7 @@ rounded: { sm: 4px, md: 8px }
 
 # Project Manager
 
-Display dispatch and dependency status above project counts and the repository list. Keep each project's next task or verification gap with its status. Show the job ID and last recorded job state on a separate line.
+Display dispatch, orchestrator guardrails, and dependency status above project counts and the repository list. Each repository card shows a live telemetry strip (package version, branch + ahead/behind, clean/dirty counts, worktrees/checkouts, latest commit, and publish status). Each project card shows a `role="progressbar"` task progress bar (`done/total`, percentage), an opt-in Auto-advance switch for non-completed projects, its next task or explicit verification gaps with its status, and the job ID and last recorded job state on a separate line.
 
 Use charcoal teal surfaces, mint focus outlines, and readable light text. State names carry meaning independently of color. The repository filter and refresh button have visible keyboard focus and a 44-pixel touch target. Stack them on narrow screens. Use a polite status region while loading and an alert for read failures. Avoid animations on refresh.
 

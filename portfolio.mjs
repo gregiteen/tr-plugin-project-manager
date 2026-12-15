@@ -79,14 +79,18 @@ function trackerEvidence(markdown) {
     const section = line.match(/^\s{0,3}#{1,6}\s+(.+)$/);
     if (section) {
       heading = section[1];
-      actionLog = /^Action Log\s*#*$/i.test(heading.trim());
+      actionLog = /^(?:\d+\.\s+)?Action Log\s*#*$/i.test(heading.trim());
     }
     if (actionLog) {
+      const positive = text => /\b(pass(?:ed|ing)?|verif(?:ied|ication)|deployed|shipped|completed)\b/i.test(text)
+        && !/\b(failed|unverified|pending|not verified)\b/i.test(text);
       const fields = line.split(/(?<!\\)\|/).slice(1, -1).map(field => field.trim());
       if (fields.length >= 5 && /^\d{4}-\d{2}-\d{2}/.test(fields[0]) && fields[4]) {
-        const result = fields[3];
-        evidence ||= /\b(pass(?:ed|ing)?|verif(?:ied|ication)|deployed|shipped)\b/i.test(result)
-          && !/\b(failed|unverified|pending|not verified)\b/i.test(result);
+        evidence ||= positive(fields[3]);
+      } else if (fields.length === 4 && /^\d{4}-\d{2}-\d{2}/.test(fields[0]) && fields[3]) {
+        evidence ||= positive(fields[3]);
+      } else if (/^\s*[-*]\s+(?:\*\*)?\d{4}-\d{2}-\d{2}/.test(line)) {
+        evidence ||= positive(line);
       }
     }
     if (actionLog) continue;
@@ -98,11 +102,15 @@ function trackerEvidence(markdown) {
 
 function readSuite(folder, name, lane) {
   const files = new Map(directoryEntries(folder).filter(entry => entry.isFile()).map(entry => [entry.name.toUpperCase(), entry.name]));
+  const normalizedName = name.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
   const suite = {};
   const bodies = {};
   for (const kind of documents) {
-    const file = files.get(`${name.toUpperCase()}_${kind}.MD`) ?? files.get(`${kind}.MD`)
-      ?? (kind === 'PROJECT_TRACKER' ? files.get('TRACKER.MD') : undefined);
+    const file = files.get(`${name.toUpperCase()}_${kind}.MD`)
+      ?? files.get(`${normalizedName}_${kind}.MD`)
+      ?? files.get(`${kind}.MD`)
+      ?? (kind === 'PROJECT_TRACKER' ? (files.get('TRACKER.MD') ?? files.get(`${normalizedName}_TRACKER.MD`)) : undefined)
+      ?? (kind === 'DEVELOPMENT_PLAN' ? (files.get(`${normalizedName}_DEV_PLAN.MD`) ?? files.get('DEV_PLAN.MD')) : undefined);
     if (file) {
       suite[kind] = path.join(folder, file);
       bodies[kind] = readFileSync(suite[kind], 'utf8');
@@ -111,10 +119,18 @@ function readSuite(folder, name, lane) {
   const tracker = bodies.PROJECT_TRACKER ?? '';
   const { tasks, evidence, verification } = trackerEvidence(tracker);
   const pending = tasks.filter(task => !task.done);
+  const done = tasks.length - pending.length;
+  const percent = tasks.length > 0 ? Math.round((done / tasks.length) * 100) : (lane === 'completed' ? 100 : 0);
   const auditComplete = /^\s*(?:>\s*)?\**audit status\**\s*:\**\s*complete(?:\s|\*|$)/im.test(bodies.AUDIT ?? '');
   const missing = documents.filter(kind => !bodies[kind]?.trim());
-  const verified = !missing.length && auditComplete && tasks.length > 0 && pending.length === 0
-    && verification.length > 0 && evidence;
+  const verificationGaps = [];
+  if (missing.length) verificationGaps.push(`missing ${missing.join(', ')}`);
+  if (!auditComplete) verificationGaps.push('missing Audit Status: Complete');
+  if (tasks.length === 0) verificationGaps.push('no tracker tasks');
+  if (pending.length > 0) verificationGaps.push(`${pending.length} open task${pending.length === 1 ? '' : 's'}`);
+  if (verification.length === 0) verificationGaps.push('no verification task heading');
+  if (!evidence) verificationGaps.push('no verified Action Log entry');
+  const verified = verificationGaps.length === 0;
   const revision = createHash('sha256').update(JSON.stringify([
     ...documents.slice(0, -1).map(kind => bodies[kind] ?? ''),
     ...tasks.map(({ text, done, heading }) => [text, done, heading]),
@@ -134,7 +150,7 @@ function readSuite(folder, name, lane) {
   else if (lane === 'completed') {
     state = 'blocked';
     issue = 'needs-verification';
-    reason = 'Project is filed as completed. Its docs are missing verification evidence required for automatic confirmation.';
+    reason = `Project is filed as completed. Missing verification evidence: ${verificationGaps.join('; ')}.`;
   } else if (blocked) {
     state = 'blocked';
     issue = 'on-hold';
@@ -144,9 +160,9 @@ function readSuite(folder, name, lane) {
     issue = 'needs-scope';
     reason = 'Project documents contain no scoped work.';
   }
-  return { folder, name, lane, state, reason, issue, suite, missing, revision, documentDigest, verified, evidence,
+  return { folder, name, lane, state, reason, issue, suite, missing, verificationGaps, revision, documentDigest, verified, evidence,
     deployment: deploymentDecision(bodies),
-    tasks: { total: tasks.length, done: tasks.length - pending.length, pending: pending.length, next: pending[0]?.text ?? null } };
+    tasks: { total: tasks.length, done, pending: pending.length, percent, next: pending[0]?.text ?? null } };
 }
 
 export function discoverPortfolio(registrations, { repo, project } = {}) {

@@ -5,8 +5,9 @@ import fs, { realpathSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { hostCore } from './host.mjs';
 import { discoverPortfolio, projectIdentity } from './portfolio.mjs';
-import { eligibleProjects, initialState, portfolioReport, runPortfolio, stopPortfolio } from './coordinator.mjs';
+import { eligibleProjects, initialState, portfolioReport, runPortfolio, setAutoAdvance, stopPortfolio } from './coordinator.mjs';
 import { metaharnessClient } from './metaharness.mjs';
+import { attachPortfolioTelemetry } from './telemetry.mjs';
 import { verifyProject } from './verify.mjs';
 
 const [{ globalBrainDirFor, readBrainToggles, readRegisteredProjects }, { PluginStateStore }] =
@@ -15,9 +16,10 @@ const [{ globalBrainDirFor, readBrainToggles, readRegisteredProjects }, { Plugin
 const scope = { repo: { type: 'string' }, project: { type: 'string' }, json: { type: 'boolean' } };
 const readScope = { ...scope, checkout: { type: 'string' } };
 const commands = {
-  status: readScope,
+  status: { ...readScope, 'no-telemetry': { type: 'boolean' } },
   plan: readScope,
-  log: { ...readScope, action: { type: 'string' }, verification: { type: 'string' }, actor: { type: 'string' } },
+  'auto-advance': { ...readScope, on: { type: 'boolean' }, off: { type: 'boolean' } },
+  log: { ...readScope, action: { type: 'string' }, outcome: { type: 'string' }, verification: { type: 'string' }, actor: { type: 'string' }, tick: { type: 'string' } },
   verify: { ...scope, node: { type: 'string' } },
   run: { ...scope, execute: { type: 'boolean' }, once: { type: 'boolean' }, background: { type: 'boolean' },
     'retry-blocked': { type: 'boolean' }, objective: { type: 'string' } },
@@ -56,9 +58,9 @@ function summary(result) {
 function outputReport(result, detailed) {
   if (detailed) return result;
   return { ...result, repositories: result.repositories.map(row => ({
-    name: row.name, path: row.path, error: row.error,
-    projects: row.projects.map(({ name, lane, state, status, statusLabel, statusReason, reason, tasks, job, closure }) =>
-      ({ name, lane, state, status, statusLabel, statusReason, reason, tasks, job, closure })),
+    name: row.name, path: row.path, error: row.error, telemetry: row.telemetry ?? null,
+    projects: row.projects.map(({ name, lane, state, status, statusLabel, statusReason, reason, verificationGaps, autoAdvance, tasks, job, closure }) =>
+      ({ name, lane, state, status, statusLabel, statusReason, reason, verificationGaps, autoAdvance: Boolean(autoAdvance), tasks, job, closure })),
   })) };
 }
 
@@ -79,7 +81,7 @@ export async function run(argv = []) {
   const json = args.includes('--json');
   try {
     if (args.includes('--help') || subcommand === 'help' || subcommand === '--help') {
-      console.log('Usage: total-recall project-manager <status|plan|log|verify|run|reconcile|stop> [--json]\nStatus, plan, and log accept --checkout PATH or --repo NAME for local project documents.\nLog: append a timestamped Action Log entry directly to the owning project tracker (--action "..." [--verification "..."] [--actor "..."]) without Metaharness.\nVerify: supply --repo, --project and the sanctioned --node for focused Code Quality gates.\nRun: add --execute to submit one orchestration brief when Metaharness is explicitly enabled; direct in-session execution uses status, plan, log, and verify.');
+      console.log('Usage: total-recall project-manager <status|plan|auto-advance|log|verify|run|reconcile|stop> [--json]\nStatus, plan, auto-advance, and log accept --checkout PATH or --repo NAME for local project documents.\nAuto-advance: toggle automatic campaign advancement for one project (--repo NAME --project NAME --on|--off).\nLog: append a timestamped Action Log entry (and optionally tick tasks with --tick "ID") directly to the owning project tracker (--action "..." [--outcome "..."] [--verification "..."] [--actor "..."] [--tick "..."]) without Metaharness.\nVerify: supply --repo, --project and the sanctioned --node for focused Code Quality gates.\nRun: add --execute to submit one orchestration brief when Metaharness is explicitly enabled; direct in-session execution uses status, plan, log, and verify.');
       return;
     }
     if (!Object.hasOwn(commands, subcommand)) throw new Error(`Unknown Project Manager command ${subcommand}`);
@@ -102,30 +104,85 @@ export async function run(argv = []) {
     const registry = () => registrations ??= registered();
     const identify = id => (identity ??= projectIdentity(registry()))(id);
     const discover = scope => discoverPortfolio(checkout ? [{ path: checkout, enabled: true }] : registry(), scope);
+    if (subcommand === 'auto-advance') {
+      if (values.on && values.off) throw new Error('Choose either --on or --off for auto-advance.');
+      if (!values.on && !values.off) throw new Error('auto-advance requires --on or --off.');
+      const found = discover(selected);
+      const candidates = found.flatMap(r => (r.projects || []).map(p => ({ repo: r, project: p })));
+      if (!candidates.length) throw new Error('No project matched the selected scope.');
+      if (candidates.length > 1) throw new Error(`Multiple projects matched (${candidates.map(c => `${c.repo.name}/${c.project.name}`).join(', ')}); pass --repo and --project.`);
+      const { repo, project } = candidates[0];
+      const key = identify(project.id);
+      const enabled = Boolean(values.on);
+      const updated = setAutoAdvance(store, key, enabled);
+      if (updated.busy) throw new Error('Project Manager is reconciling now. Retry after the current pass.');
+      const out = { ok: true, repo: repo.name, path: repo.path, project: project.name, autoAdvance: enabled };
+      console.log(json ? JSON.stringify(out) : `Auto-advance for ${repo.name}/${project.name}: ${enabled ? 'ON' : 'OFF'}.`);
+      return;
+    }
     if (subcommand === 'log') {
       const action = String(values.action || '').trim();
       if (!action) throw new Error('log requires --action "<what was done>".');
       const actor = String(values.actor || process.env.TR_ACTOR || 'Antigravity').trim();
       const verification = String(values.verification || 'Pending verification').trim();
+      const outcome = String(values.outcome || verification).trim();
+      const tickTargets = String(values.tick || '').split(',').map(s => s.trim()).filter(Boolean);
       const found = discover(selected);
       const candidates = found.flatMap(r => (r.projects || []).filter(p => p.lane === 'in-progress').map(p => ({ repo: r, project: p })));
       if (!candidates.length) throw new Error('No active in-progress project matched the selected scope.');
       if (candidates.length > 1) throw new Error(`Multiple projects matched (${candidates.map(c => `${c.repo.name}/${c.project.name}`).join(', ')}); pass --repo and --project.`);
       const { repo, project } = candidates[0];
-      const trackerPath = project.files?.tracker || path.join(repo.path, 'docs', 'projects', 'in-progress', project.name, `${project.name}_PROJECT_TRACKER.md`);
+      const trackerPath = project.suite?.PROJECT_TRACKER || path.join(repo.path, 'docs', 'projects', 'in-progress', project.name, `${project.name}_PROJECT_TRACKER.md`);
       const fallbackTracker = path.join(repo.path, 'docs', 'projects', 'in-progress', project.name, 'PROJECT_TRACKER.md');
       const target = fs.existsSync(trackerPath) ? trackerPath : fallbackTracker;
       if (!fs.existsSync(target)) throw new Error(`Project tracker not found at ${target}`);
       const timestamp = new Date().toISOString();
-      const current = fs.readFileSync(target, 'utf8');
-      const hasTable = /\|\s*Timestamp\s*\|/i.test(current);
-      const entry = hasTable
-        ? `\n| ${timestamp} | ${actor} | ${action.replace(/\|/g, '\\|')} | ${verification.replace(/\|/g, '\\|')} |\n`
-        : `\n- ${timestamp} — ${actor}: ${action} (${verification})\n`;
-      const next = /##\s+Action\s+Log/i.test(current) ? `${current.trimEnd()}${entry}` : `${current.trimEnd()}\n\n## Action Log\n${entry}`;
+      let current = fs.readFileSync(target, 'utf8');
+      const ticked = [];
+      if (tickTargets.length) {
+        let inActionLog = false;
+        let fence;
+        const lines = current.split(/\r?\n/);
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          const marker = line.match(/^\s{0,3}(`{3,}|~{3,})(.*)$/);
+          if (marker) {
+            if (!fence) fence = marker[1];
+            else if (marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = undefined;
+            continue;
+          }
+          if (fence) continue;
+          const heading = line.match(/^\s{0,3}#{1,6}\s+(.+)$/);
+          if (heading) inActionLog = /^(?:\d+\.\s+)?Action Log\s*#*$/i.test(heading[1].trim());
+          if (inActionLog) continue;
+          const match = line.match(/^(\s*(?:[-+*]|\d+[.)])\s+\[)[ /](\]\s+)(.+)$/);
+          if (!match) continue;
+          const text = match[3];
+          const hit = tickTargets.find(needle => text.toLowerCase().includes(needle.toLowerCase()));
+          if (hit) {
+            lines[i] = `${match[1]}x${match[2]}${text}`;
+            ticked.push(text.slice(0, 120));
+          }
+        }
+        current = lines.join('\n');
+      }
+      const actionLogMatch = current.match(/##\s+(?:\d+\.\s+)?Action\s+Log[\s\S]*$/i);
+      const actionLogSection = actionLogMatch ? actionLogMatch[0] : '';
+      const tableHeader = actionLogSection.match(/^\|\s*(?:UTC|Timestamp|Date)\s*\|([^\n]+)$/im);
+      const colCount = tableHeader ? tableHeader[0].split('|').slice(1, -1).length : 0;
+      const esc = s => String(s).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+      let entry;
+      if (colCount >= 5) {
+        entry = `\n| ${timestamp} | ${esc(actor)} | ${esc(action)} | ${esc(outcome)} | ${esc(verification)} |\n`;
+      } else if (colCount === 4) {
+        entry = `\n| ${timestamp} | ${esc(actor)} | ${esc(action)} | ${esc(verification)} |\n`;
+      } else {
+        entry = `\n- ${timestamp} — ${actor}: ${action} (${verification})\n`;
+      }
+      const next = /##\s+(?:\d+\.\s+)?Action\s+Log/i.test(current) ? `${current.trimEnd()}${entry}` : `${current.trimEnd()}\n\n## Action Log\n${entry}`;
       fs.writeFileSync(target, next, 'utf8');
-      const out = { ok: true, repo: repo.name, project: project.name, tracker: target, timestamp, actor, action, verification };
-      console.log(json ? JSON.stringify(out) : `Logged to ${repo.name}/${project.name} (${target}).`);
+      const out = { ok: true, repo: repo.name, project: project.name, tracker: target, timestamp, actor, action, outcome, verification, ticked };
+      console.log(json ? JSON.stringify(out) : `Logged to ${repo.name}/${project.name} (${target})${ticked.length ? ` · ticked ${ticked.length} task(s)` : ''}.`);
       return;
     }
     if (subcommand === 'verify') {
@@ -171,6 +228,9 @@ export async function run(argv = []) {
     } else {
       const state = store.read(initialState());
       result = portfolioReport(discover(selected), state, { identify, execution: metaharnessClient().availability() });
+      if (subcommand === 'status' && !values['no-telemetry']) {
+        result = await attachPortfolioTelemetry(result);
+      }
       if (subcommand === 'plan' || subcommand === 'run') {
         result.next = eligibleProjects(result, state, identify)
           .map(({ project, repository }) => ({ repository: repository.name, project: project.name, next: project.tasks.next }));

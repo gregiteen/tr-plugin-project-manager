@@ -2,7 +2,7 @@
   "$schema": "https://github.com/gregiteen/total-recall/blob/main/metadata.plugin.schema.json",
   "id": "project-manager",
   "name": "Project Manager",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "The sanctioned front door for project work: resolve the owning project, track direct or orchestrated work in its five Project Manager documents and Action Log, and verify closure.",
   "license": "MIT",
   "auth": {
@@ -51,7 +51,26 @@
             "flag": "--project",
             "label": "Project name",
             "type": "string"
+          },
+          {
+            "name": "noTelemetry",
+            "flag": "--no-telemetry",
+            "label": "Skip Git and version telemetry",
+            "type": "boolean"
           }
+        ]
+      },
+      {
+        "name": "auto-advance",
+        "description": "Toggle automatic advancement for a single project during background campaigns",
+        "effect": "write",
+        "output": "json",
+        "args": [
+          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
+          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
+          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
+          { "name": "on", "flag": "--on", "label": "Enable auto-advance", "type": "boolean" },
+          { "name": "off", "flag": "--off", "label": "Disable auto-advance", "type": "boolean" }
         ]
       },
       {
@@ -82,7 +101,7 @@
       },
       {
         "name": "log",
-        "description": "Append a timestamped Action Log entry directly to the owning project tracker without invoking Metaharness",
+        "description": "Append a timestamped Action Log entry and optionally tick completed tracker tasks directly without invoking Metaharness",
         "effect": "write",
         "output": "json",
         "args": [
@@ -90,8 +109,10 @@
           { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
           { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
           { "name": "action", "flag": "--action", "label": "What was done", "type": "string" },
+          { "name": "outcome", "flag": "--outcome", "label": "Observed outcome", "type": "string" },
           { "name": "verification", "flag": "--verification", "label": "Verification evidence", "type": "string" },
-          { "name": "actor", "flag": "--actor", "label": "Actor name", "type": "string" }
+          { "name": "actor", "flag": "--actor", "label": "Actor name", "type": "string" },
+          { "name": "tick", "flag": "--tick", "label": "Task ID or substring to check off in tracker", "type": "string" }
         ]
       },
       {

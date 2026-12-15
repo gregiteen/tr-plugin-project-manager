@@ -3,7 +3,30 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { closureChecklist, closureLabels, closureStates, compactEvidence, LOST_GRACE_MS } from './closure.mjs';
 
-export const initialState = () => ({ version: 1, owner: null, campaign: null, jobs: [], blockers: [] });
+export const initialState = () => ({ version: 1, owner: null, campaign: null, autoAdvance: {}, jobs: [], blockers: [] });
+
+export const ORCHESTRATOR_RESTRICTIONS = Object.freeze({
+  blockedWorkspaces: Object.freeze(['moogie_crm']),
+  maxReposPerJob: 1,
+  recentCompleteDedupMs: 30 * 60 * 1000,
+  maxManagedJobs: 2,
+  maxLoadPerCore: 0.85,
+  weeklyCapPercent: 60,
+  summary: '1 repo / 1 bounded objective per job · 30m completion dedup · moogie_crm blocked · max 2 managed jobs · 60% weekly cap',
+});
+
+export function isBlockedWorkspace(repoPath) {
+  if (!repoPath) return false;
+  const base = path.basename(path.resolve(String(repoPath))).toLowerCase();
+  return ORCHESTRATOR_RESTRICTIONS.blockedWorkspaces.includes(base);
+}
+
+export function assertSingleRepoScope(brief) {
+  const mentioned = new Set((String(brief || '').match(/\btr-plugin-[a-z0-9-]+\b/gi) || []).map(s => s.toLowerCase()));
+  if (mentioned.size >= 3) {
+    throw new Error(`Multi-repo batch rejected (${[...mentioned].join(', ')}): Metaharness jobs are capped at 1 repo / 1 bounded objective per job.`);
+  }
+}
 
 function alive(pid) {
   if (!Number.isInteger(pid) || pid < 1) return false;
@@ -34,7 +57,8 @@ export function projectBrief(repository, project, { objective = null } = {}) {
     'Run these three phases in order. Do not skip, merge or reorder them. Phase 3 may start only after phases 1 and 2 are complete.',
     'Phase 1 — Analyze the code and docs. Read the owning source code the project touches (entry points, modules, tests and configuration) and every project document. Record in the AUDIT where docs and code disagree, missing or stale requirements, unverified claims and gaps. Change no source code in this phase.',
     'Phase 2 — Improve the docs. Update the AUDIT, PRD, ARCHITECTURE, DEVELOPMENT_PLAN and PROJECT_TRACKER so they match the code and the scoped work, and record the change in the tracker Action Log. Record the deployment decision in the project documents on its own line: "Deploy: required", "Deploy: none", or "Deploy: authorized hold — <reason>". Land this documentation change before any source change.',
-    'Phase 3 — Work. Implement only against the improved plan. Complete the documented work you can verify. Run the configured verification and record actual commands, results, source identity and outstanding blockers in the tracker Action Log. Update checkboxes only after verification.',
+    'Orchestrator restrictions: strictly 1 repository and 1 bounded objective per job; never target blocked workspaces (moogie_crm); duplicate active or recently completed (<30m) submissions are rejected.',
+    'Phase 3 — Work. Implement only against the improved plan. Complete the documented work you can verify. Run the configured verification and record actual commands, results, source identity and outstanding blockers in the tracker Action Log via `total-recall project-manager log --checkout <repo> --action "..." --verification "..." --tick "<task>"`. Update checkboxes ([ ] -> [x]) and project docs on every step as work is verified.',
     'If phase 1 or phase 2 cannot finish, stop and report the blocker. Do not start phase 3.',
     'Move the project to completed only when the full suite, audit, work and final verification are complete. Use the repository-approved review and landing path. Keep explicit operator holds and release approvals in force.',
     'A Project Manager submission is not complete when the work is merely reported done. It closes only when the orchestrator result is ok and executed, the full gate passed with evidence, review completed and the landing is authorized and completed, these five documents record the shipped reality, and deployment is evidenced or explicitly held. Record the gate command and result, the reviewed landing commit and the deployment outcome in the tracker Action Log.',
@@ -117,6 +141,8 @@ export function portfolioReport(repositories, state, options = {}) {
     if (repository.error) totals.blocked++;
     const projects = repository.projects.map(project => {
       const key = identify(project.id);
+      const blockedWorkspace = isBlockedWorkspace(repository.path);
+      const autoAdvance = Boolean(state.autoAdvance?.[key]);
       const jobs = state.jobs.filter(item => belongsTo(item, key, identify));
       const claims = jobs.filter(active);
       for (const claim of claims) seenClaims.add(claim);
@@ -128,17 +154,20 @@ export function portfolioReport(repositories, state, options = {}) {
         ? closureChecklist({ project, observed: tracked.observation, attempt: tracked, now: options.now })
         : tracked?.closure ?? null;
       const blocker = state.blockers.find(item => belongsTo(item, key, identify) && item.revision === project.revision);
+      const effectiveProject = blockedWorkspace
+        ? { ...project, state: 'blocked', issue: 'on-hold', reason: `Workspace is blocked by orchestrator policy (${path.basename(repository.path)}).` }
+        : project;
       const current = claims.length ? 'running'
-        : project.state === 'ready' && blocker ? 'blocked' : project.state;
-      const status = displayStatus(project, claims[0], blocker, job, options.execution, closure);
+        : effectiveProject.state === 'ready' && blocker ? 'blocked' : effectiveProject.state;
+      const status = displayStatus(effectiveProject, claims[0], blocker, job, options.execution, closure);
       const ambiguity = claims.length > 1 ? `${claims.length} unresolved attempts. First receipt: ${job.id ?? job.title ?? 'unknown'}.` : null;
-      const reason = ambiguity || (current === 'running' ? job.reason : null) || closure?.reason || project.reason || blocker?.reason || null;
+      const reason = ambiguity || (current === 'running' ? job.reason : null) || closure?.reason || effectiveProject.reason || blocker?.reason || null;
       totals.projects++;
       totals[current]++;
       if (closure && !closure.terminal) totals.pendingClosure++;
       counts[status] = (counts[status] ?? 0) + 1;
-      return { ...project, state: current, status, statusLabel: statusLabels[status] ?? status,
-        ...(project.issue && reason !== project.reason ? { statusReason: project.reason } : {}),
+      return { ...effectiveProject, autoAdvance, state: current, status, statusLabel: statusLabels[status] ?? status,
+        ...(effectiveProject.issue && reason !== effectiveProject.reason ? { statusReason: effectiveProject.reason } : {}),
         closure,
         job: job ? { id: job.id, state: job.state, reason: job.reason ?? null,
         ...(claims.length > 1 ? { ambiguous: true, activeParents: claims.map(claim => ({ id: claim.id, title: claim.title })) } : {}),
@@ -154,7 +183,8 @@ export function portfolioReport(repositories, state, options = {}) {
     complete: totals.ready === 0 && totals.running === 0 && totals.blocked === 0 && totals.pendingClosure === 0,
     totals,
     statusCounts: Object.entries(statusLabels).map(([status, label]) => ({ status, label, count: counts[status] ?? 0 })),
-    jobCounts, execution: options.execution ?? null, repositories: reports, campaign: state.campaign,
+    jobCounts, execution: options.execution ?? null, restrictions: ORCHESTRATOR_RESTRICTIONS,
+    repositories: reports, campaign: state.campaign,
     coordinator: state.owner ? { ...state.owner, alive: (options.isAlive ?? alive)(state.owner.pid) } : null };
 }
 
@@ -181,9 +211,28 @@ function attemptsInScope(jobs, repositories, scope, identify) {
 }
 
 // One job per repository. In-progress projects anchor their repository first.
-export function eligibleProjects(report, state, identify = unchanged) {
+export function eligibleProjects(report, state, identify = unchanged, { requireAutoAdvance = false, now = Date.now() } = {}) {
   const held = claimedRepositories(state.jobs.filter(active), identify);
-  const eligible = flatten(report).filter(({ project }) => project.state === 'ready' && !held.has(repositoryKey(identify(project.id))));
+  const autoMap = state.autoAdvance ?? {};
+  const hasExplicitAutoConfig = Object.keys(autoMap).length > 0;
+  const recentlyCompleted = (key, revision) => state.jobs.some(job =>
+    belongsTo(job, key, identify)
+    && job.state === 'finished'
+    && job.closure?.state === closureStates.complete
+    && job.revision === revision
+    && job.settledAt
+    && (now - Date.parse(job.settledAt)) < ORCHESTRATOR_RESTRICTIONS.recentCompleteDedupMs
+  );
+  const eligible = flatten(report).filter(({ repository, project }) => {
+    if (isBlockedWorkspace(repository.path)) return false;
+    if (project.state !== 'ready') return false;
+    const key = identify(project.id);
+    if (held.has(repositoryKey(key))) return false;
+    if (requireAutoAdvance && autoMap[key] !== true) return false;
+    if (!requireAutoAdvance && hasExplicitAutoConfig && autoMap[key] === false) return false;
+    if (recentlyCompleted(key, project.revision)) return false;
+    return true;
+  });
   return [...eligible.filter(({ project }) => project.lane === 'in-progress'),
     ...eligible.filter(({ project }) => project.lane !== 'in-progress')];
 }
@@ -234,6 +283,16 @@ export function stopPortfolio(store, isAlive = alive) {
   return changeIdleState(store, isAlive, state => {
     if (!state.campaign) return false;
     state.campaign = null;
+    return true;
+  });
+}
+
+export function setAutoAdvance(store, projectKey, enabled, isAlive = alive) {
+  return changeIdleState(store, isAlive, state => {
+    state.autoAdvance ??= {};
+    const next = Boolean(enabled);
+    if (state.autoAdvance[projectKey] === next) return false;
+    state.autoAdvance[projectKey] = next;
     return true;
   });
 }
@@ -377,7 +436,10 @@ export async function runPortfolio({ discover, store, metaharness, wait = delay,
         // One operator objective resolves to one project and one brief. It never
         // becomes a second dispatcher or a consolidation pass.
         const target = objective ? objectiveTarget(current, identify) : null;
-        const eligible = eligibleProjects(current, state, identify)
+        const eligible = eligibleProjects(current, state, identify, {
+          requireAutoAdvance: Boolean(reconcileCampaign && state.campaign?.autoAdvanceOnly),
+          now: now(),
+        })
           .filter(({ repository }) => execution(repository.path).state === 'enabled')
           .filter(({ project }) => !target || project.id === target.project.id);
         const dispatched = new Set();
@@ -397,6 +459,7 @@ export async function runPortfolio({ discover, store, metaharness, wait = delay,
             title: `Project Manager ${randomUUID()}`, state: 'dispatching', startedAt: new Date().toISOString() };
           const brief = objective ? objectiveBrief(next.repository, next.project, objective)
             : consolidate ? consolidationBrief(next.repository, open) : projectBrief(next.repository, next.project);
+          assertSingleRepoScope(brief);
           await authorize();
           if (signal?.aborted) break;
           state.jobs.push(attempt);

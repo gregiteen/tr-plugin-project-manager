@@ -16,6 +16,7 @@ function runner({ local = true, exitCode = 0, stale = false } = {}) {
     'plugin-runner': { runPluginCommand: async (owner, command) => {
       assert.equal(owner, plugin);
       assert.equal(command.cwd, '/owner');
+      assert.equal(command.timeoutMs, command.subcommand === 'run' ? 480000 : 30000);
       calls.push(command.subcommand);
       const payload = command.subcommand === 'run' ? { ok: exitCode === 0 }
         : { runs: calls.length > 1 || stale ? [receipt] : [] };

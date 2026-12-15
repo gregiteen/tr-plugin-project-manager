@@ -93,3 +93,7 @@ For contextual selection, use `total-recall decision compose --plugin <owner> --
 ## One master project per repository
 
 Each repository is worked through one open master project. When a repository holds two or more open projects, `run` first sends a documentation-only consolidation job: it analyzes the code and every open project, writes `<REPO>_MASTER` with a ledger that maps every open task once, and moves the originals to `docs/projects/archived/` with an `ARCHIVED.md` pointer. Every job, consolidation or project, runs analysis and documentation before any source change. Every eligible repository is dispatched in the same pass; Metaharness decides admission and capacity.
+
+## Focused verification deadline
+
+Project Manager verify admits a bounded 600-second wrapper, with up to 480 seconds for the focused Code Quality gate run and 30 seconds for each receipt read. A unique fresh matching receipt is still required. This does not change gate definitions or enable orchestration.

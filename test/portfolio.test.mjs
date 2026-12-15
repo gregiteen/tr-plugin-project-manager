@@ -63,7 +63,7 @@ test('reads real project suites, ignores fenced examples and preserves completed
   symlinkSync(path.join(data.root, 'app/docs/projects/blocked/HELD'), linked);
   const [repo] = data.discover();
   const projects = Object.fromEntries(repo.projects.map(project => [project.name, project]));
-  assert.deepEqual(projects.ACTIVE.tasks, { total: 1, done: 0, pending: 1, next: 'Real task' });
+  assert.deepEqual(projects.ACTIVE.tasks, { total: 1, done: 0, pending: 1, percent: 0, next: 'Real task' });
   assert.equal(projects.COMPLETE.state, 'complete');
   assert.equal(projects.UNCERTAIN.state, 'blocked');
   assert.equal(projects.UNCERTAIN.issue, 'needs-verification');

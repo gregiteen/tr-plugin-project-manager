@@ -17,3 +17,9 @@ test('every file the manifest references exists', () => {
   const refs = [manifest.cli?.handler, manifest.compile?.generator, manifest.ui?.design_tokens, ...(manifest.skills || []).map((s) => s.path), ...(manifest.ui?.elements || []).map((e) => e.module)].filter(Boolean);
   for (const ref of refs) assert.ok(fs.existsSync(path.join(root, ref)), `missing ${ref}`);
 });
+
+test('focused verification deadline covers both receipt reads and the gate run', () => {
+  const verify=manifest.cli.subcommands.find(c=>c.name==='verify');
+  assert.equal(verify.timeout_ms,600000);
+  assert.ok(verify.timeout_ms>480000+2*30000);
+});

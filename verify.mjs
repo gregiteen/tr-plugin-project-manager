@@ -22,7 +22,10 @@ export async function verifyProject(discover, { repo, project, node }, {
   if (!quality?.valid) throw new Error('The registered checkout has no valid Code Quality plugin.');
 
   async function command(subcommand, args) {
-    const reply = await runPluginCommand(quality, { subcommand, args: [...args, '--json'], cwd, projectRoot: cwd });
+    // The focused run can include multiple native engine checks; preserve bounded
+    // headroom for the two receipt reads inside the 600-second owner deadline.
+    const reply = await runPluginCommand(quality, { subcommand, args: [...args, '--json'], cwd, projectRoot: cwd,
+      timeoutMs: subcommand === 'run' ? 480000 : 30000 });
     try { return { payload: JSON.parse(reply.stdout), exitCode: reply.exitCode }; }
     catch { throw new Error(`Code Quality ${subcommand} returned no structured receipt.`); }
   }
