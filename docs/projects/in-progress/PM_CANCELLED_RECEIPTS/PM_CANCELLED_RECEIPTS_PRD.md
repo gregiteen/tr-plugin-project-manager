@@ -1,5 +1,16 @@
 # PM_CANCELLED_RECEIPTS — Requirements
 
+## PM-CQ-RECEIPT-01
+
+Allow explicit named Cloudroom release receipt verification on the owner checkout. Require Code Quality exit zero, exact named recorded qualification and selected worker node. Do not rerun gates, synthesize receipts, or close project state.
+
+## Cross-owner AI control integration — 2026-12-17 (IC-v2)
+
+**Proposed interfaces:** IC-02/08/09. Shared research design: `tr-plugin-ai-safety:research/ai-control-integration-20261217.md` (SHA-256 `f4eb1188083a6fad1fa4992cba21f0324352a68176a0368a95728a4e4e49bf98`).
+
+Track owner task dependency, exact revision/evidence, missing/stale/blocked; no auto-advance from unknown. Preserve private holds and disabled execution.
+
+
 > **Project Prefix**: `PM_CANCELLED_RECEIPTS`
 > **Kanban State**: In progress
 > **Author**: Codex
@@ -25,6 +36,22 @@ Provide an idempotent plugin project scaffold with five canonical documents, hon
 
 ## Tracker and telemetry contract
 Failed Git status must yield unknown counts and no clean or publishable claim. Unmerged paths remain a distinct count. Direct Project Manager tracker writers must preserve every committed Action Log entry and independently applied task tick through version conflicts; refuse missing or out-of-scope trackers rather than recreating them. Direct file edits that bypass the owner mutation path are not covered by this guarantee.
+
+## Local task attention requirements
+
+Show current checkout Git state, active project status and recent observed revision changes automatically at fresh local task context. Resolve exact enabled registry scope and matching snapshot identity; exclude archive records, unrelated checkouts, held workspaces, raw prose and instructions. After three five-minute observation intervals (15 minutes), label the snapshot stale. No scans, writes, dispatch, or remote access from context delivery.
+
+## Agent replay requirements
+
+Provide read-only changes with an exact node epoch and monotonic sequence. Preserve ordered change batches across quiet scans; report cursor expiry, foreign epoch, invalid cursor and unavailable baseline explicitly. Compact changes carry repository identity, project names/status/digests and Git state, never tracker prose or instructions. First baseline and evicted history require resync from the same atomic snapshot, not silent acknowledgement. Distinguish observed conflict resolution from unavailable data. Expose this as a pull/cache contract for the eventual authorized Semantic Mesh consumer.
+
+## Mesh coverage acceptance
+
+A fleet command returning partial coverage must exit nonzero, persist the report, and give a specific peer failure reason. A later successful scan replaces that peer's stale snapshot. Neither failed transport nor a duplicate registration authorizes source mutation. Full coverage acceptance requires actual receipts on enrolled supported nodes and a verified cloud schedule.
+
+## Mesh coverage contract
+
+Use the authorized mesh inventory, report each enrolled node as observed, partial, offline, access-unavailable, or failed, and preserve its prior successful snapshot as stale evidence. Compare shared registered repository identities only; never merge different machines' paths or infer source equality from names. Report document and revision divergence without automatically choosing a code version. A quiet local scan retains the last nonempty change report and sequence; failed scans do not advance the successful baseline. Fleet monitoring must not start a worker or mutate project documents.
 
 ## Passive observation contract
 Collect one complete node-local inventory, including repository read errors, missing suites, unmerged paths, unavailable Git status, and project revision changes. Persist compact facts only; emit changes against the preceding successful observation. Distinguish unobserved or unavailable records from deletion, and never alter job claims, archive decisions, or source documents. Scheduling uses the cloud daemon via Automations, with rollout verification separate.

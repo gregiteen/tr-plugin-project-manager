@@ -3,7 +3,15 @@
   "version": "0.2.7",
   "private": true,
   "type": "module",
-  "files": ["*.mjs", "plugin.json", "skills/", "ui/", "README.md", "DESIGN.md", "LICENSE"],
+  "files": [
+    "*.mjs",
+    "plugin.json",
+    "skills/",
+    "ui/",
+    "README.md",
+    "DESIGN.md",
+    "LICENSE"
+  ],
   "description": "Read registered repositories' project docs and coordinate Metaharness runs through verified completion.",
   "scripts": {
     "test": "node --test test/*.test.mjs",
@@ -15,7 +23,7 @@
     "@gregiteen/ssss-cli": "0.17.0"
   },
   "devDependencies": {
-    "total-recall-brain": "3.52.27"
+    "total-recall-brain": "3.52.28"
   },
   "license": "MIT"
 }

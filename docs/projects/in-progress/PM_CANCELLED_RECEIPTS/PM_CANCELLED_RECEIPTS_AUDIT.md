@@ -1,5 +1,16 @@
 # PM_CANCELLED_RECEIPTS — Audit
 
+## PM-CQ-RECEIPT-01
+
+Current verify joins a new local fast run; it cannot consume exact committed Cloudroom release evidence. A fast result is not release qualification.
+
+## Cross-owner AI control integration — 2026-12-17 (IC-v2)
+
+**Proposed interfaces:** IC-02/08/09. Shared research design: `tr-plugin-ai-safety:research/ai-control-integration-20261217.md` (SHA-256 `f4eb1188083a6fad1fa4992cba21f0324352a68176a0368a95728a4e4e49bf98`).
+
+Cancellation identity, holds and partial fleet observations are scoped; project state alone is not control assurance.
+
+
 > **Project Prefix**: `PM_CANCELLED_RECEIPTS`
 > **Kanban State**: In progress
 > **Author**: Codex
@@ -31,6 +42,26 @@ Project Manager owns the five-document provision hook. Three focused tests passe
 
 ## December 17 continuation evidence
 Live portfolio confirmed 93 repositories, 267 projects, 76 historical archives and 68 verification gaps. Two telemetry fixtures reproduced the unavailable-status and unmerged-path defects; the repaired telemetry distinguishes unavailable, clean, dirty and conflicted. Tracker writes now use SSSS FileSystemVfs version checks. The existing machine-wide Code Quality lock prevented a fresh full gate; do not steal it. Local source remains uncommitted and mesh delivery unverified.
+
+## Cursor replay live evidence
+
+2026-12-17T10:45Z: initial 93-repository/267-project baseline read at sequence 0, real Project Manager Action Log mutation, second scan, and replay at sequence 1 confirmed the owning PM_CANCELLED_RECEIPTS document digest changed. Twelve focused tests passed, including retention, explicit resync, unknown-vs-recovered conflict evidence, and atomic version conflict refusal. No peer installation or cloud scheduling changed.
+
+## Scoped task attention audit
+
+Core now has a native local attention extension that reads owner facts at fresh CLI context and does not change rule receipts. Current Project Manager replay is node-local; no authorized remote Semantic Mesh subscription exists. The provider must only expose the exact enabled registered checkout, refuse ambiguous/held/unregistered scopes, and label old or unavailable observations. Exclude historical archives and raw Action Log prose from capsule summaries.
+
+## Cursor replay audit
+
+Observation currently retains only the latest nonempty delta; successive changes can be missed by a sleeping consumer. Native PluginStateStore supports atomic version-checked SSSS state writes; host-events is process-local and has no project topic. Do not create a second event authority or claim semantic delivery. Extend the existing projection with a bounded compact replay window, per-node epoch and cursor, atomic with snapshot commit; expired or foreign cursors require rebaseline. Cloud still reports unknown Project Manager command; local owner main is ahead and modified.
+
+## Fleet coverage verification — 2026-12-17T10:37Z
+
+Live fleet observation persisted one observed node (93 repositories, 267 projects), two peers with missing Project Manager, one offline peer and one with no execution access. The alias without a mesh ID was reported separately. Zero issues on observed data does not establish zero issues fleet-wide. All 66 owner tests passed; first full gate c1c3ca3c-b537-4e9d-a4b6-92809e634188 passed 3/3. Latest transport error refinement verified by live receipt; fresh full gate initially held by an unrelated live machine-wide lock. Cloud Automations explicitly inactive, cloud daemon memory-only. No automatic scheduling or publication claimed.
+
+## Fleet coverage continuation
+
+2026-12-17T10:31Z live observation: Mac mini 93 repositories and 267 projects, 20 changed rows, no unavailable Git status or unmerged primary checkout. Cloud and MacBook CLI report Unknown command: project-manager. The observation task has no selected node; cloud daemon reports memory-only. Source owner main is ahead of origin by two commits. Current observation replaces its last delta on a quiet pass. No release, scheduling, or fleet-wide success may be inferred from the local baseline.
 
 ## Passive monitoring follow-up
 Existing reconcile exits idle when execution is disabled. The five-node mesh inventory has two nodes without recorded access. A node-local scan cannot establish mesh coverage; a separate observation command must run without contacting worker admission, and scheduled placement and delivery need separate live evidence.

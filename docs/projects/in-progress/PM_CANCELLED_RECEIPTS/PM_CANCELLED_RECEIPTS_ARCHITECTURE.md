@@ -1,5 +1,16 @@
 # PM_CANCELLED_RECEIPTS — Architecture
 
+## PM-CQ-RECEIPT-01
+
+Project Manager delegates named receipt verification to the Code Quality owner in the registered checkout. Local fast verification still requires the sanctioned local node; the read-only full receipt path allows a known remote worker node and checks the exact selected node identity.
+
+## Cross-owner AI control integration — 2026-12-17 (IC-v2)
+
+**Proposed interfaces:** IC-02/08/09. Shared research design: `tr-plugin-ai-safety:research/ai-control-integration-20261217.md` (SHA-256 `f4eb1188083a6fad1fa4992cba21f0324352a68176a0368a95728a4e4e49bf98`).
+
+Project Manager sole tracker and receipt linkage; Core evidence-only attention; Auth/resource owner permission; no umbrella tracker.
+
+
 > **Project Prefix**: `PM_CANCELLED_RECEIPTS`
 > **Kanban State**: In progress
 > **Author**: Codex
@@ -25,6 +36,22 @@ Project Manager owns the document scaffold and exposes the standard project-prov
 
 ## Local mutation and telemetry implementation
 The tracker adapter uses SSSS FileSystemVfs.writeAtomic with the exact content version returned by read; on a VFS conflict the transformation re-runs against the latest bytes. The native VFS supplies local per-path locking and durable replacement. No parallel ledger or bespoke lock was added. Git status availability is explicit and unknown counts are null; conflict status overrides publishability. Mesh-wide writers still require separate propagation and conflict ownership.
+
+## Local task attention owner
+
+Declare the native `attention-provider` module in Project Manager. Read the existing SSSS observation projection through the host PluginStateStore and exact registered scope, with the current hold policy. Build bounded facts and recent relevant change metadata; Core handles read-only delivery, quoting and instruction receipt stability. No new store, worker, or cross-node grant.
+
+## Cursor replay architecture
+
+Keep a size- and count-bounded replay projection in the same version-checked observation document; native SSSS event chain remains authoritative. Each batch contains compact repository/project changes and a stable sequence; a node-specific epoch prevents reusing cursors after reset. The reader either returns every batch after the supplied cursor or explicitly requests resynchronization. No additional ledger, daemon, transport or automatic source repair. Full durable mesh history and fractional invalidation still belong to Semantic Mesh/Core.
+
+## Fleet observation implementation
+
+The fleet-observe CLI uses the owner Mesh nodes/exec contract and stores its coverage report in a separate PluginStateStore projection; fleet-observation reads the last receipt. Fresh remote node identity is checked against the inventory. Exact repository UUIDs and full Git HEADs support drift detection. Missing or failed nodes are excluded from cross-node comparisons; stale prior successful snapshots are retained explicitly. Local observations retain the most recent nonempty delta and a bounded cursor replay cache (128 batches / 512 KiB) in the atomic SSSS projection, not a complete replay journal. Semantic event delivery and fractional instruction invalidation remain separate owner work.
+
+## Fleet observation aggregation
+
+Extend the existing observation projection with a monotonic local revision and last nonempty delta. A separate fleet projection in the Project Manager SSSS state store joins authenticated Mesh execution responses by exact node identity, with previous successful observations retained separately when unavailable. Use registered UUIDs only for cross-node repository comparison; unresolved identities remain separate. Cloud-owned Automations should invoke the fleet observer once the owner release and node placement are verified. No additional daemon or orchestration path.
 
 ## Independent observation
 A Project Manager observe command reads the existing discovery and telemetry owners and writes a separate node-local SSSS PluginStateStore observation document via compare-and-swap. Snapshot facts contain identities, document digests and status metadata rather than source prose. No worker call, campaign mutation, or automatic conflict resolution. A selected-node observation task is separate from the legacy reconcile task. Cross-node delivery and consumer invalidation require the semantic mesh owner contract.

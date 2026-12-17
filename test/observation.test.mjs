@@ -29,6 +29,10 @@ test('independent observation persists a baseline, stable repeat and document ch
   assert.equal(change.changes[0].before.projects[0].digest, 'one');
   assert.equal(change.changes[0].after.projects[0].digest, 'two');
   assert.equal(f.store.read().node, 'test-node');
+  const sequence = f.store.read().sequence;
+  await observePortfolio(f.args);
+  assert.equal(f.store.read().sequence, sequence);
+  assert.equal(f.store.read().lastChanges[0].after.projects[0].digest, 'two');
 });
 
 test('unavailable repository and absent registry entry never mean source deletion', async () => {

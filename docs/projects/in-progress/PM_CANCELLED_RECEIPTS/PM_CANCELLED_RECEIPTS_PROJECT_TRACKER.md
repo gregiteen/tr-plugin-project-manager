@@ -26,9 +26,21 @@
 
 ## Fleet awareness
 
-- [ ] PM-AWARE-01: Explicit conflict and unavailable telemetry; passive observation during disabled execution.
+- [x] PM-AWARE-01: Explicit conflict and unavailable telemetry; passive observation during disabled execution.
 - [ ] PM-AWARE-02: Concurrency-safe tracker mutation and verified deterministic recovery.
 - [ ] PM-AWARE-03: Durable mesh-wide change reporting, cloud schedule and awareness propagation; verify coverage.
+- [x] PM-AWARE-03A: Fleet observation command with explicit partial coverage, retained stale evidence and shared-UUID divergence detection; verify local source and live reports.
+
+- [x] PM-AWARE-03B: Atomic cursor replay cache for agent awareness, with explicit stale-cursor resync and evidence-backed recovery transitions.
+
+- [x] PM-AWARE-03C: Owner local task attention provider, exact checkout scope and freshness, verify Core integration without dispatch.
+
+
+## Cross-owner AI control integration — 2026-12-17 (IC-v2)
+
+**Proposed interfaces:** IC-02/08/09. Shared research design: `tr-plugin-ai-safety:research/ai-control-integration-20261217.md` (SHA-256 `f4eb1188083a6fad1fa4992cba21f0324352a68176a0368a95728a4e4e49bf98`).
+
+G0–G5 receipts under existing task IDs via status/log; missing/held dependency cannot complete or dispatch. No reconcile/run while paused. Preserve existing checkboxes and prior receipts; no implementation or closure claimed. Track G0–G5 under existing owner tasks.
 
 ## Action Log
 
@@ -64,3 +76,13 @@
 - 2026-12-17T08:33:35.528Z — Chat: Reconciled creator owner release versions and bundled upgrade contract (PM 0.2.7: 62/62; Plugin Manager 0.1.1: 27 pass, 2 optional skip; Core required defaults 15/15 incl upgrade; package compatibility 16/16. No publication or deployment.)
 - 2026-12-17T09:34:27.938Z — Antigravity: Audit private workspace policy leakage into shipped Core projection; plan generic persistent hold. (Full gate receipt f25e1e5d-15a7-4ef7-b586-34cbb528dca7 reported four shipped-path errors. No excluded workspace accessed. Preserve existing operator hold.)
 - 2026-12-17T10:01:33.319Z — Antigravity: Completed generic persistent workspace hold migration, owner skill and resolved-path verification guard. (Owner npm test 62/62 exit 0, 15.77s. Existing hold idempotent CLI readback successful. Source scan coordinator/CLI/skill/tests no private identifier. Skill Manager export not registered; edited canonical owner skill. Cloud hold enrollment not verified; MetaHarness disabled.)
+- 2026-12-17T10:37:43.989Z — ChatGPT: PM-AWARE-03A: implement independent mesh fleet observation and retained change sequence (8/8 focused tests passed. First full gate c1c3ca3c-b537-4e9d-a4b6-92809e634188 passed; live partial fleet receipt exit 2, explicit per-peer reasons. Repeat gate blocked by live machine-wide lock PID 99242.)
+- 2026-12-17T10:38:36.788Z — ChatGPT: PM-AWARE-01 and PM-AWARE-03A: verified local monitoring, durable fleet coverage and fail-closed peer reporting (npm test exit 0, 66/66; live fleet-observe exit 2 with 1 observed of 5 enrolled nodes and explicit failure reasons; readback of all five nodes matches; prior full gate c1c3ca3c-b537-4e9d-a4b6-92809e634188 passed before peer-reason refinement.)
+- 2026-12-17T10:45:31.506Z — ChatGPT: PM-AWARE-03B: implement atomic cursor replay projection (12/12 focused observation, fleet and replay tests passed; observe readback 93 repositories and 267 projects; initial cursor baseline sequence 0.)
+- 2026-12-17T10:47:08.611Z — ChatGPT: PM-AWARE-03B: verify atomic cursor replay and live Action Log propagation (12/12 focused tests; live 93 repositories/267 projects, 4 changed rows including PM_CANCELLED_RECEIPTS; full Code Quality receipt 9d5e4f5b-a260-464f-86be-779aa730d87f exit 0, 3/3 checks, zero findings on modified owner source; git diff --check clean.)
+- 2026-12-17T10:55:31.949Z — ChatGPT: PM-AWARE-03C: implement owner native local attention provider (15/15 focused Project Manager tests pass; actual Core source CLI integration pending.)
+- 2026-12-17T10:56:49.074Z — ChatGPT: PM-AWARE-03C: verify local awareness delivery (15/15 focused owner tests passed. Actual Core source context includes owner attention; 46/46 Core tests passed. Owner full gate was held by live machine-wide lock PID 70336; no lock stolen.)
+- 2026-12-17T12:31:02.686Z — ChatGPT: Refine existing five owner documents with research-backed IC-v2 cross-owner interfaces and gates (Documentation readback and scoped diff check; not implementation acceptance)
+- 2026-12-17T23:32:48.039Z — Antigravity: PM-CQ-RECEIPT-01 integrate named Code Quality release receipt verification into Project Manager verify (4/4 verification tests pass; real installed CLI refused old Code Quality receipt after source advanced. Canonical skill receipt 650d0cb74518422e86267beecd36e8b6. No gate or orchestration started. Existing 0.2.7 fleet-awareness candidate has concurrent uncommitted changes; preserve and consolidate before full qualification and publication.)
+- 2026-12-17T23:39:50.745Z — Antigravity: Verify PM-CQ-RECEIPT-01 against live exact committed 0.4.12 receipt (Installed linked Project Manager verify returned ok true and tier full for cq-d43d4a47-964b-4f6d-962f-82ad89c19722 on cloud, no gate rerun. Candidate release remains pending concurrent work consolidation.)
+- 2026-12-17T23:45:42.636Z — Antigravity: Consolidate 0.2.7 release candidate with named receipt verification and reviewed fleet observation changes (Reviewed attention-provider, cursor replay, fleet observation, manifest and lockfile. Existing scheduled task not activated. Full tests and exact dependency preparation started; Core preflight blocked by active dependency update pid 48970, preserved.)

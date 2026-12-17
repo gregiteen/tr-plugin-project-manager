@@ -1,10 +1,11 @@
 import { attachPortfolioTelemetry } from './telemetry.mjs';
+import { advanceFeed } from './change-feed.mjs';
 
 const ordered = rows => rows.sort((a, b) => a.key.localeCompare(b.key));
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // Only compact observations, never tracker prose, are persisted.
-export function observationRows(report) {
+export function observationRows(report, identify = id => id) {
   return ordered(report.repositories.map(repo => {
     const git = repo.telemetry;
     const projects = ordered(repo.projects.map(p => ({
@@ -14,8 +15,10 @@ export function observationRows(report) {
       issue: p.issue ?? null,
       missing: [...(p.missing ?? [])].sort(),
     })));
+    const [identity] = JSON.parse(identify(JSON.stringify([repo.path, ''])));
     return {
       key: repo.path, name: repo.name,
+      repositoryId: /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(identity) ? identity.toLowerCase() : null,
       availability: repo.error ? 'unavailable' : 'observed',
       git: !git || git.statusAvailable !== true
         ? { state: git?.isGit === false ? 'non-git' : 'unavailable' }
@@ -47,16 +50,20 @@ export function observationDelta(before, after) {
 
 // The state store's read/write version check prevents a slow scan replacing
 // a newer committed observation. A failed scan must never advance the baseline.
-export async function observePortfolio({ store, discover, projectReport, telemetry = attachPortfolioTelemetry, node, now = () => new Date().toISOString() }) {
+export async function observePortfolio({ store, discover, projectReport, telemetry = attachPortfolioTelemetry, node, identify, now = () => new Date().toISOString() }) {
   if (!node) throw new Error('Observation requires a known node identity.');
   const previous = store.read(null);
   if (previous && previous.node !== node) throw new Error('Observation store belongs to a different node.');
   const report = await telemetry(projectReport(await discover()));
-  const rows = observationRows(report);
+  const rows = observationRows(report, identify);
   const changes = observationDelta(previous?.rows ?? [], rows);
+  const observedAt = now();
   const next = {
-    schemaVersion: 1, node, observedAt: now(), baseline: !previous,
+    schemaVersion: 1, node, observedAt, baseline: !previous,
+    feed: advanceFeed(previous?.feed, changes, observedAt),
     rows, changes,
+    sequence: (previous?.sequence ?? 0) + (changes.length ? 1 : 0),
+    lastChanges: changes.length ? changes : previous?.lastChanges ?? previous?.changes ?? [],
     lastChangedAt: changes.length ? now() : previous?.lastChangedAt ?? null,
   };
   store.write(next);

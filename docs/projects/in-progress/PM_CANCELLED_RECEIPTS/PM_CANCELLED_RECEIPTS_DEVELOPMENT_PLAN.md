@@ -1,5 +1,16 @@
 # PM_CANCELLED_RECEIPTS — Development Plan
 
+## PM-CQ-RECEIPT-01
+
+Add --release-receipt to verify, manifest and focused tests for valid, stale, mismatched, missing and failed owner responses. Preserve existing fast checks and concurrent fleet-awareness work.
+
+## Cross-owner AI control integration — 2026-12-17 (IC-v2)
+
+**Proposed interfaces:** IC-02/08/09. Shared research design: `tr-plugin-ai-safety:research/ai-control-integration-20261217.md` (SHA-256 `f4eb1188083a6fad1fa4992cba21f0324352a68176a0368a95728a4e4e49bf98`).
+
+G0–G5 receipts under existing task IDs via status/log; missing/held dependency cannot complete or dispatch. No reconcile/run while paused.
+
+
 > **Project Prefix**: `PM_CANCELLED_RECEIPTS`
 > **Kanban State**: In progress
 > **Author**: Codex
@@ -33,6 +44,26 @@ Implement owner provisioning, test new/idempotent/partial/non-plugin cases, then
 
 ## Continuation checkpoint
 Local telemetry and version-checked tracker mutation implemented. Keep PM-AWARE-01 and PM-AWARE-02 open until passive observation and deterministic recovery are verified. Next implement a non-dispatching observation pass on the existing cloud-owned Automations path, verify node coverage and change delivery, and join a fresh full Code Quality gate once the current lock is released. Preserve disabled MetaHarness and existing archive receipts.
+
+## Local task attention work
+
+Implement read-only provider with exact registry and snapshot identity checks, freshness and hold checks, active-only summaries and bounded change facts. Test scope refusal, stale and unavailable snapshots, and real Core source-to-owner context assembly. Preserve package and release evidence separately; no deployment.
+
+## Cursor replay implementation evidence
+
+Local cursor replay and real Action Log propagation verified. The next consumer must apply batches in order, persist its own acknowledged cursor and invalidate only affected repository fragments. The Semantic Mesh owner must establish authorization and delivery before enabling cross-node automatic recompilation. Preserve the independent local read contract and no-dispatch rule.
+
+## Cursor replay work
+
+Implement compact change projection and read-only changes CLI, tests for ordered replay, quiet scans, epoch changes, eviction/resync, failed observations and conflict recovery evidence. Verify live snapshot migration and readback. Maintain no-dispatch/no-publication guard until independently authorized rollout.
+
+## Fleet follow-through
+
+Local fleet observer and partial coverage readback verified. Next release the exact qualified owner source through the private managed plugin path, enroll the cloud and MacBook capability, reconcile cloud Automations policy and placement without arming unrelated work, and verify fresh cross-node receipts. Deliver durable change events through the existing semantic mesh and instruction fragment compiler. Keep MetaHarness disabled. Do not auto-merge divergent source; use owner-authorized deterministic repair and evidence.
+
+## Fleet coverage continuation
+
+Implement snapshot response and retained nonempty change data, fleet-observe and fleet-observation using the Mesh CLI and existing state store. Test failed/offline nodes, identity mismatch, stale retention, duplicate identities and document divergence. Verify local baseline and partial fleet readback; keep cloud placement and release pending until installed capability and daemon policy permit a real scheduled receipt.
 
 ## Passive observation implementation
 Add observe and observation readback, delta calculation with unavailable and duplicate states, manifest selected-node task, and regression coverage for change detection, stable repeats, scan failure and disabled-execution independence. Verify full local gates and actual snapshot readback; placement and cross-node coverage require release evidence.

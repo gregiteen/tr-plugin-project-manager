@@ -205,7 +205,7 @@
       },
       {
         "name": "verify",
-        "description": "Coordinate the configured fast Code Quality gates for one registered project on the selected local node",
+        "description": "Coordinate focused Code Quality gates or verify a named recorded committed Cloudroom receipt for one registered project",
         "effect": "write",
         "output": "json",
         "terminal_only": true,
@@ -226,6 +226,12 @@
             "name": "node",
             "flag": "--node",
             "label": "Sanctioned Mesh node",
+            "type": "string"
+          },
+          {
+            "name": "releaseReceipt",
+            "flag": "--release-receipt",
+            "label": "Named recorded Cloudroom release receipt",
             "type": "string"
           }
         ],
@@ -289,13 +295,40 @@
         "description": "Persist a node-local portfolio observation and revision changes without invoking Metaharness",
         "effect": "write",
         "output": "json",
-        "timeout_ms": 120000
+        "timeout_ms": 120000,
+        "args": [
+          { "name": "snapshot", "flag": "--snapshot", "type": "boolean", "label": "Include compact saved snapshot" }
+        ]
+      },
+      {
+        "name": "fleet-observe",
+        "description": "Observe registered project changes across enrolled Mesh nodes; retain explicit partial coverage without dispatch",
+        "effect": "write",
+        "output": "json",
+        "timeout_ms": 300000,
+        "terminal_only": true
+      },
+      {
+        "name": "fleet-observation",
+        "description": "Read the last durable fleet observation and per-node coverage",
+        "effect": "read",
+        "output": "json"
       },
       {
         "name": "observation",
         "description": "Read the latest node-local portfolio observation without scanning or dispatching",
         "effect": "read",
         "output": "json"
+      },
+      {
+        "name": "changes",
+        "description": "Read ordered node-local awareness deltas after an epoch and cursor, or request a consistent resync",
+        "effect": "read",
+        "output": "json",
+        "args": [
+          { "name": "epoch", "flag": "--epoch", "type": "string", "label": "Saved node observation epoch" },
+          { "name": "after", "flag": "--after", "type": "string", "label": "Last applied sequence" }
+        ]
       },
       {
         "name": "reconcile",
@@ -320,9 +353,9 @@
   "tasks": [
     {
       "id": "portfolio-observation",
-      "intent": "Observe registered repository and project changes without worker admission",
+      "intent": "Observe enrolled Mesh repositories and project changes without worker admission",
       "schedule": "*/5 * * * *",
-      "command": "observe",
+      "command": "fleet-observe",
       "placement": "selected-node",
       "cost_tier": "frontier"
     },
@@ -373,7 +406,8 @@
   ],
   "runtime": {
     "modules": {
-      "project-provision": "./provision.mjs"
+      "project-provision": "./provision.mjs",
+      "attention-provider": "./attention-provider.mjs"
     }
   }
 }
