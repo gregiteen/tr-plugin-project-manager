@@ -165,11 +165,44 @@ function readSuite(folder, name, lane) {
     tasks: { total: tasks.length, done, pending: pending.length, percent, next: pending[0]?.text ?? null } };
 }
 
+// Resolve a repository selector before inspecting project documents. The registry
+// remains authoritative: a shorthand never creates a second checkout or ID.
+export function resolveRepository(registrations, selector) {
+  const wanted = String(selector).trim();
+  const noMatch = () => new Error(`No enabled registered repository matches ${selector}`);
+  if (!wanted) throw noMatch();
+  const valid = registrations.filter(row => typeof row.path === 'string' && path.isAbsolute(row.path));
+  const name = row => typeof row.name === 'string' && row.name ? row.name : path.basename(row.path);
+  const key = wanted.toLowerCase();
+  let matches = valid.filter(row => wanted === name(row) || wanted === row.path);
+  if (!matches.length && (path.isAbsolute(wanted) || wanted.includes('/'))) {
+    const physical = resolvedCheckout(wanted);
+    matches = valid.filter(row => resolvedCheckout(row.path) === physical);
+  }
+  if (!matches.length) matches = valid.filter(row => name(row).toLowerCase() === key);
+  if (!matches.length) {
+    matches = valid.filter(row => {
+      const registeredName = name(row).toLowerCase();
+      return /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(registeredName)
+        && registeredName.split('.')[0] === key;
+    });
+  }
+  if (!matches.length) throw noMatch();
+  const roots = new Set(matches.map(row => resolvedCheckout(row.path)));
+  if (roots.size !== 1) {
+    throw new Error(`Ambiguous repository selector ${JSON.stringify(selector)}: ${matches.map(row => `${name(row)} (${row.path})`).join(', ')}. Supply the exact name or checkout path.`);
+  }
+  if (!matches.some(row => row.enabled)) throw noMatch();
+  // Choose the same canonical registration for aliases of one physical checkout.
+  const [root] = roots;
+  return valid.find(row => row.enabled && resolvedCheckout(row.path) === root);
+}
+
 export function discoverPortfolio(registrations, { repo, project } = {}) {
   const repositories = [];
   const seen = new Set();
-  for (const registration of registrations) {
-    if (repo && repo !== registration.name && repo !== registration.path) continue;
+  const selected = repo == null ? registrations : [resolveRepository(registrations, repo)];
+  for (const registration of selected) {
     if (!registration.enabled) continue;
     if (typeof registration.path !== 'string' || !path.isAbsolute(registration.path)) throw new Error('Invalid registered repository path');
     const row = { name: registration.name || path.basename(registration.path), path: registration.path, projects: [], error: null };

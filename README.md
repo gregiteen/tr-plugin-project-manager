@@ -90,6 +90,10 @@ An agent can author any additional SSSS block for an enabled plugin. For a task-
 
 For contextual selection, use `total-recall decision compose --plugin <owner> --intent <intent> --page <id> --title <title> --brain <brain>`. For exact placement, use `total-recall plugin chunks page <id> <owner:block>... --title <title> --brain <brain>`. To edit an existing page, read it with the same command without block keys, then pass its complete ordered keys and `--revision <version>` instead of `--title`. Reopen the saved page and verify each workflow against real data.
 
+## Historical archive and verification boundary
+
+Use `total-recall project-manager archive-legacy --before <UTC-ISO-timestamp> --json` to preview. Add `--apply` to record the exact eligible revisions in the portfolio ledger. The operation does not move or delete source documents. It requires clean tracked Git evidence before the cutoff, completed-lane verification gaps, and no unresolved claim or closure. Archived status is historical, not verified completion. A changed document digest or new unresolved claim returns the project to ordinary status automatically. The Home defaults to Current projects and offers Historical archive and All projects views. New work remains subject to every verification requirement.
+
 ## One master project per repository
 
 Each repository is worked through one open master project. When a repository holds two or more open projects, `run` first sends a documentation-only consolidation job: it analyzes the code and every open project, writes `<REPO>_MASTER` with a ledger that maps every open task once, and moves the originals to `docs/projects/archived/` with an `ARCHIVED.md` pointer. Every job, consolidation or project, runs analysis and documentation before any source change. Every eligible repository is dispatched in the same pass; Metaharness decides admission and capacity.

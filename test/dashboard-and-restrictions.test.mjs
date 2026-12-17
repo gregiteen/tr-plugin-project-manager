@@ -9,6 +9,7 @@ import {
   assertSingleRepoScope,
   eligibleProjects,
   initialState,
+  holdWorkspace,
   isBlockedWorkspace,
   portfolioReport,
   setAutoAdvance,
@@ -78,9 +79,9 @@ test('portfolio normalizes legacy kebab-case filenames, bullet action logs, prog
 
 test('coordinator enforces blocked workspaces, single-repo scope, auto-advance toggle, and 30m dedup', t => {
   const root = tempDir(t);
-  const moogie = path.join(root, 'moogie_crm');
+  const held = path.join(root, 'held-app');
   const active = path.join(root, 'good-app');
-  for (const repo of [moogie, active]) {
+  for (const repo of [held, active]) {
     const folder = path.join(repo, 'docs/projects/in-progress/PLAN');
     fs.mkdirSync(folder, { recursive: true });
     for (const [k, v] of Object.entries({
@@ -89,28 +90,32 @@ test('coordinator enforces blocked workspaces, single-repo scope, auto-advance t
     })) fs.writeFileSync(path.join(folder, `PLAN_${k}.md`), v);
   }
 
-  assert.equal(isBlockedWorkspace(moogie), true);
-  assert.equal(isBlockedWorkspace(active), false);
+  const policy = {...initialState(), blockedWorkspaces: ['held-app']};
+  assert.equal(isBlockedWorkspace(held, policy), true);
+  assert.equal(isBlockedWorkspace(active, policy), false);
   assert.throws(() => assertSingleRepoScope('Update tr-plugin-a, tr-plugin-b, and tr-plugin-c together'), /Multi-repo batch rejected/);
   assert.doesNotThrow(() => assertSingleRepoScope('Update tr-plugin-project-manager only'));
 
   const repos = discoverPortfolio([
-    { name: 'moogie_crm', path: moogie, enabled: true },
+    { name: 'held-app', path: held, enabled: true },
     { name: 'good-app', path: active, enabled: true },
   ]);
 
   let saved = initialState();
   const store = { read: () => structuredClone(saved), write: next => { saved = structuredClone(next); } };
+  assert.deepEqual(holdWorkspace(store, 'HELD-APP').state.blockedWorkspaces, ['held-app']);
+  assert.deepEqual(holdWorkspace(store, 'held-app').state.blockedWorkspaces, ['held-app']);
+  assert.throws(() => holdWorkspace(store, '../other'), /basename/);
   const goodProjectId = repos.find(r => r.name === 'good-app').projects[0].id;
 
   // Toggle auto-advance ON then OFF
   setAutoAdvance(store, goodProjectId, true);
   let report = portfolioReport(repos, store.read());
   assert.equal(report.restrictions.summary, ORCHESTRATOR_RESTRICTIONS.summary);
-  const moogieProj = report.repositories.find(r => r.name === 'moogie_crm').projects[0];
+  const heldProject = report.repositories.find(r => r.name === 'held-app').projects[0];
   const goodProj = report.repositories.find(r => r.name === 'good-app').projects[0];
-  assert.equal(moogieProj.status, 'on-hold');
-  assert.match(moogieProj.reason, /blocked by orchestrator policy/i);
+  assert.equal(heldProject.status, 'on-hold');
+  assert.match(heldProject.reason, /blocked by orchestrator policy/i);
   assert.equal(goodProj.autoAdvance, true);
   assert.equal(eligibleProjects(report, store.read(), id => id, { requireAutoAdvance: true }).length, 1);
 
@@ -122,7 +127,7 @@ test('coordinator enforces blocked workspaces, single-repo scope, auto-advance t
   // 30m recent-completion deduplication
   const now = Date.now();
   const dedupState = {
-    ...initialState(),
+    ...initialState(), blockedWorkspaces: ['held-app'],
     jobs: [{
       project: goodProjectId,
       claimKey: goodProjectId,

@@ -52,6 +52,7 @@ function parsePorcelainV2(stdout) {
   let behind = 0;
   let modified = 0;
   let untracked = 0;
+  let unmerged = 0;
   for (const line of stdout.split(/\r?\n/)) {
     if (!line) continue;
     if (line.startsWith('# branch.head ')) branch = line.slice('# branch.head '.length).trim();
@@ -63,9 +64,10 @@ function parsePorcelainV2(stdout) {
         behind = Number(m[2]);
       }
     } else if (line.startsWith('? ')) untracked++;
-    else if (line.startsWith('1 ') || line.startsWith('2 ') || line.startsWith('u ')) modified++;
+    else if (line.startsWith('u ')) unmerged++;
+    else if (line.startsWith('1 ') || line.startsWith('2 ')) modified++;
   }
-  return { branch, upstream, ahead, behind, modified, untracked, dirty: modified > 0 || untracked > 0 };
+  return { branch, upstream, ahead, behind, modified, untracked, unmerged, dirty: modified > 0 || untracked > 0 || unmerged > 0 };
 }
 
 function parseWorktrees(stdout, repoPath) {
@@ -131,9 +133,12 @@ export async function collectRepoTelemetry(repoPath) {
       upstream: null,
       ahead: 0,
       behind: 0,
-      dirty: false,
-      modified: 0,
-      untracked: 0,
+      statusAvailable: null,
+      statusError: null,
+      dirty: null,
+      modified: null,
+      untracked: null,
+      unmerged: null,
       worktrees: [],
       extraWorktrees: 0,
       latestCommits: [],
@@ -153,13 +158,17 @@ export async function collectRepoTelemetry(repoPath) {
 
   const status = statusRes.ok
     ? parsePorcelainV2(statusRes.stdout)
-    : { branch: null, upstream: null, ahead: 0, behind: 0, modified: 0, untracked: 0, dirty: false };
+    : { branch: null, upstream: null, ahead: null, behind: null, modified: null, untracked: null, unmerged: null, dirty: null };
   const latestCommits = logRes.ok ? parseCommits(logRes.stdout) : [];
   const worktrees = wtRes.ok ? parseWorktrees(wtRes.stdout, repoPath) : [];
   const extraWorktrees = worktrees.filter(wt => !wt.primary).length;
   const headTags = headTagRes.ok ? headTagRes.stdout.split(/\r?\n/).map(s => s.trim()).filter(Boolean) : [];
   const latestTag = latestTagRes.ok ? latestTagRes.stdout.trim() || null : null;
-  const publishStatus = computePublishStatus({
+  const publishStatus = !statusRes.ok
+    ? { state: 'status-unavailable', label: 'Git status unavailable' }
+    : status.unmerged > 0
+      ? { state: 'conflicted', label: `${status.unmerged} unmerged path(s)` }
+      : computePublishStatus({
     isPrivate: pkg.isPrivate,
     version: pkg.version,
     versionMismatch: pkg.versionMismatch,
@@ -177,6 +186,8 @@ export async function collectRepoTelemetry(repoPath) {
     isPrivate: pkg.isPrivate,
     versionMismatch: pkg.versionMismatch,
     ...status,
+    statusAvailable: statusRes.ok,
+    statusError: statusRes.ok ? null : statusRes.error,
     worktrees,
     extraWorktrees,
     latestCommits,

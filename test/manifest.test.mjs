@@ -13,6 +13,14 @@ test('manifest identifies the plugin', () => {
   assert.equal(manifest.license, 'MIT');
 });
 
+test('release metadata agrees with the package and root lock', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+  assert.equal(manifest.version, pkg.version);
+  assert.equal(lock.version, pkg.version);
+  assert.equal(lock.packages[''].version, pkg.version);
+});
+
 test('every file the manifest references exists', () => {
   const refs = [manifest.cli?.handler, manifest.compile?.generator, manifest.ui?.design_tokens, ...(manifest.skills || []).map((s) => s.path), ...(manifest.ui?.elements || []).map((e) => e.module)].filter(Boolean);
   for (const ref of refs) assert.ok(fs.existsSync(path.join(root, ref)), `missing ${ref}`);

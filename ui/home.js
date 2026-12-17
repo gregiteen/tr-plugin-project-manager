@@ -25,6 +25,7 @@ function shortDate(iso) {
 
 function statusTone(status) {
   if (status === 'complete') return 'ok';
+  if (status === 'archived') return 'neutral';
   if (status === 'running' || status === 'dispatching') return 'accent';
   if (status === 'ready') return 'info';
   if (status === 'lost' || status === 'failed') return 'danger';
@@ -101,7 +102,9 @@ class ProjectManagerHome extends HTMLElement {
       <div class="controls">
         <label>Repository <select class="repo-filter"><option value="">All repositories</option></select></label>
         <label>View <select class="status-filter">
+          <option value="current">Current projects</option>
           <option value="all">All projects</option>
+          <option value="archived">Historical archive</option>
           <option value="active">Active (in-progress / ready / running)</option>
           <option value="blocked">Blocked &amp; alerts</option>
           <option value="needs-verification">Needs verification</option>
@@ -187,6 +190,8 @@ class ProjectManagerHome extends HTMLElement {
   matchesStatusFilter(project) {
     const mode = this.statusFilter.value;
     if (mode === 'all') return true;
+    if (mode === 'current') return project.status !== 'archived';
+    if (mode === 'archived') return project.status === 'archived';
     if (mode === 'active') return project.lane !== 'completed' || project.status === 'running' || project.status === 'ready';
     if (mode === 'blocked') return project.state === 'blocked' && project.status !== 'needs-verification' || project.status === 'lost' || project.status === 'failed';
     if (mode === 'needs-verification') return project.status === 'needs-verification';
@@ -200,20 +205,23 @@ class ProjectManagerHome extends HTMLElement {
     const frag = document.createDocumentFragment();
     const strip = element('div', null, 'telemetry');
     if (t.version) strip.append(pill(`v${t.version}`, t.versionMismatch ? 'danger' : 'accent'));
-    if (t.isGit) {
+    if (t.isGit && t.statusAvailable !== true) {
+      strip.append(pill('Git status unavailable', 'danger'));
+    } else if (t.isGit) {
       const branchText = [
         t.branch || 'detached',
         t.ahead ? `↑${t.ahead}` : '',
         t.behind ? `↓${t.behind}` : '',
       ].filter(Boolean).join(' ');
       strip.append(pill(branchText, t.ahead || t.behind ? 'warn' : 'neutral'));
+      if (t.unmerged > 0) strip.append(pill(`${t.unmerged} unmerged path(s)`, 'danger'));
       if (t.dirty) strip.append(pill(`Dirty (${t.modified}M ${t.untracked}U)`, 'warn'));
       else strip.append(pill('Clean', 'ok'));
       if (t.extraWorktrees > 0) strip.append(pill(`${t.worktrees.length} worktrees`, 'info'));
     }
     if (t.publishStatus?.label) {
       const pubTone = t.publishStatus.state === 'tagged' ? 'ok'
-        : t.publishStatus.state === 'version-mismatch' ? 'danger'
+        : ['version-mismatch', 'status-unavailable', 'conflicted'].includes(t.publishStatus.state) ? 'danger'
         : ['dirty', 'unpushed', 'private-dirty', 'private-unpushed', 'unreleased'].includes(t.publishStatus.state) ? 'warn'
         : 'neutral';
       strip.append(pill(t.publishStatus.label, pubTone));
