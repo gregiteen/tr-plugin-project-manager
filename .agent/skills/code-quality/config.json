@@ -1,0 +1,48 @@
+{
+  "version": 3,
+  "toolchain": "javascript",
+  "globalLock": true,
+  "lock": {
+    "staleAfterMinutes": 45
+  },
+  "sourceExtensions": [
+    ".ts",
+    ".tsx",
+    ".js",
+    ".jsx",
+    ".mjs",
+    ".cjs"
+  ],
+  "checks": [
+    {
+      "id": "ssss-validate",
+      "tier": "fast",
+      "cmd": [
+        "npm",
+        "run",
+        "validate"
+      ],
+      "parser": "generic"
+    },
+    {
+      "id": "plugin-compliance",
+      "tier": "fast",
+      "cmd": [
+        "total-recall",
+        "code-quality",
+        "plugin-check"
+      ],
+      "parser": "generic"
+    },
+    {
+      "id": "test",
+      "tier": "full",
+      "cmd": [
+        "npm",
+        "run",
+        "test"
+      ],
+      "parser": "generic"
+    }
+  ]
+}
