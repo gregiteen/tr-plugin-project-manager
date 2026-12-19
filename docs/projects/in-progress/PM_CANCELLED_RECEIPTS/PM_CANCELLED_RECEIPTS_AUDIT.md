@@ -74,3 +74,11 @@ Owner runtime versions advanced: Project Manager 0.2.7 and Plugin Manager 0.1.1.
 
 
 Workspace policy follow-up: owner npm test completed 62/62, zero skips/failures. Read-only source search of coordinator, CLI, skill and tests found no private workspace literal. Actual existing hold readback via idempotent owner CLI succeeded. Skill Manager export returned SOURCE_NOT_REGISTERED in both scopes, so corrected the owner canonical SKILL.md directly. Cloud coordination ledger enrollment has not been verified; MetaHarness stays held.
+
+## Operator retirement of historical unverified records — 2026-12-18
+
+Portfolio status reports 69 completed-lane records with missing verification. The existing clean committed archive preview rejected all 69 as source-dirty. Operator explicitly requires retaining them for posterity while omitting them from forward analysis. Do not imply verification, modify source documents, or retire active projects. A fresh fleet scan observed the Mini (94 repos, 267 projects), partial cloud and MacBook, and offline Chromebook/iPhone.
+
+## Management scope correction
+
+Holdco and parent management workspace contain independent management plans, not software projects. Previous portfolio discovery included them because all registered brains were scanned; operator explicitly excludes them. Preserve files and brain registration.

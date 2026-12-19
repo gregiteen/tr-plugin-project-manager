@@ -64,3 +64,11 @@ Store normalized held workspace names in the existing versioned portfolio ledger
 
 
 Canonical skill and fixtures now describe generic operator-held workspaces. The CLI checks resolved verification targets before invoking Code Quality. Persisted hold policy survives retries and uses the same portfolio store; no external dispatch or alternative ledger.
+
+## Operator retirement architecture
+
+Reuse the existing revision-bound SSSS archive ledger and matching predicate. Record operator-retirement provenance and the observed source evidence or failure separately; this is classification, not release verification. A changed digest or active claim invalidates archival. No document relocation or source writes.
+
+## Software scope policy
+
+Persist excluded workspace basenames in the existing version-checked Project Manager state. Filter registered checkouts before document discovery and reject explicit excluded checkout paths. Keep independent registry and documents untouched; no new orchestration.

@@ -64,3 +64,11 @@ Workspace holds are explicit operator policy. The distributable defaults contain
 
 
 Workspace verification also checks the resolved repository path after selector resolution. Both registered alias and physical path must respect the same hold. Existing hold values are private runtime policy, not packaged defaults.
+
+## Operator retirement requirement
+
+Permit explicit --retire-unverified with --before and --apply to logically archive completed-lane verification-gap records with their exact observed document digest and original gap list, recording why Git evidence was unavailable. Existing clean historical archive mode remains unchanged. Exclude retired records from active analysis; preserve source, claims, holds, and future drift review. Never retire an active or verified project.
+
+## Software portfolio boundary
+
+Support explicitly excluded management workspaces through owner policy, not a hardcoded product name or repository deregistration. Exclude from current and historical Project Manager discovery, planning, execution and attention. Preserve management suites and records.

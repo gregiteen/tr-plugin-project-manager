@@ -44,3 +44,18 @@ test('does not create docs for a non-plugin or follow a symlink', async t => {
   await assert.rejects(provisionProject({ projectRoot: other }), /Unsafe project directory/);
   assert.deepEqual(fs.readdirSync(root), []);
 });
+
+test('one active suite is preserved despite incomplete archive; duplicate active suites require consolidation', async t => {
+  const root = fixture(t);
+  await provisionProject({ projectRoot: root });
+  const projects = path.join(root, 'docs/projects');
+  const historical = path.join(projects, 'archived/OLD');
+  fs.mkdirSync(historical, { recursive: true });
+  fs.writeFileSync(path.join(historical, 'AUDIT.md'), 'historical evidence');
+  assert.match((await provisionProject({ projectRoot: root })).summary, /Preserved/);
+  const other = path.join(projects, 'backlog/OTHER');
+  fs.mkdirSync(other, { recursive: true });
+  await assert.rejects(provisionProject({ projectRoot: root }), /Multiple active/);
+  assert.deepEqual(fs.readdirSync(path.join(projects, 'in-progress')), ['TEST_OWNER']);
+  assert.equal(fs.readFileSync(path.join(historical, 'AUDIT.md'), 'utf8'), 'historical evidence');
+});

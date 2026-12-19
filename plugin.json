@@ -2,7 +2,7 @@
   "$schema": "https://github.com/gregiteen/total-recall/blob/main/metadata.plugin.schema.json",
   "id": "project-manager",
   "name": "Project Manager",
-  "version": "0.2.7",
+  "version": "0.2.9",
   "description": "The sanctioned front door for project work: resolve the owning project, track direct or orchestrated work in its five Project Manager documents and Action Log, and verify closure.",
   "license": "MIT",
   "auth": {
@@ -57,6 +57,12 @@
             "flag": "--no-telemetry",
             "label": "Skip Git and version telemetry",
             "type": "boolean"
+          },
+          {
+            "name": "includeArchive",
+            "flag": "--include-archive",
+            "label": "Explicit historical archive review",
+            "type": "boolean"
           }
         ]
       },
@@ -67,7 +73,29 @@
         "output": "json",
         "terminal_only": true,
         "args": [
-          { "name": "name", "flag": "--name", "type": "string", "label": "Workspace basename", "required": true }
+          {
+            "name": "name",
+            "flag": "--name",
+            "type": "string",
+            "label": "Workspace basename",
+            "required": true
+          }
+        ]
+      },
+      {
+        "name": "workspace-exclude",
+        "description": "Exclude a nonsoftware workspace from Project Manager discovery and work without changing its documents or brain registration",
+        "effect": "write",
+        "output": "json",
+        "terminal_only": true,
+        "args": [
+          {
+            "name": "name",
+            "flag": "--name",
+            "type": "string",
+            "label": "Workspace basename",
+            "required": true
+          }
         ]
       },
       {
@@ -77,10 +105,36 @@
         "output": "json",
         "terminal_only": true,
         "args": [
-          { "name": "before", "flag": "--before", "type": "string", "label": "Exact UTC verification cutoff" },
-          { "name": "apply", "flag": "--apply", "type": "boolean", "label": "Record archive receipts" },
-          { "name": "repo", "flag": "--repo", "type": "string", "label": "Registered repository" },
-          { "name": "project", "flag": "--project", "type": "string", "label": "Project name" }
+          {
+            "name": "before",
+            "flag": "--before",
+            "type": "string",
+            "label": "Exact UTC verification cutoff"
+          },
+          {
+            "name": "apply",
+            "flag": "--apply",
+            "type": "boolean",
+            "label": "Record archive receipts"
+          },
+          {
+            "name": "retireUnverified",
+            "flag": "--retire-unverified",
+            "type": "boolean",
+            "label": "Explicitly retire completed-lane verification gaps, preserving source evidence"
+          },
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "type": "string",
+            "label": "Registered repository"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "type": "string",
+            "label": "Project name"
+          }
         ]
       },
       {
@@ -148,6 +202,44 @@
         ]
       },
       {
+        "name": "summary",
+        "description": "One-line project brief: name/state, a line per document with digest, tasks.next and docs folder (read only)",
+        "effect": "read",
+        "output": "json",
+        "args": [
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Project name",
+            "type": "string"
+          },
+          {
+            "name": "fresh",
+            "flag": "--fresh",
+            "label": "Compute the brief fresh",
+            "type": "boolean"
+          },
+          {
+            "name": "json",
+            "flag": "--json",
+            "label": "Output JSON",
+            "type": "boolean"
+          }
+        ]
+      },
+      {
         "name": "log",
         "description": "Append a timestamped Action Log entry and optionally tick completed tracker tasks directly without invoking Metaharness",
         "effect": "write",
@@ -200,6 +292,62 @@
             "flag": "--tick",
             "label": "Task ID or substring to check off in tracker",
             "type": "string"
+          }
+        ]
+      },
+      {
+        "name": "doc",
+        "description": "Write one of the five project documents: append a block or replace a named '## Section' (CAS write through the SSSS VFS)",
+        "effect": "write",
+        "output": "json",
+        "args": [
+          {
+            "name": "repo",
+            "flag": "--repo",
+            "label": "Registered repository",
+            "type": "string"
+          },
+          {
+            "name": "checkout",
+            "flag": "--checkout",
+            "label": "Local Git checkout",
+            "type": "string"
+          },
+          {
+            "name": "project",
+            "flag": "--project",
+            "label": "Project name",
+            "type": "string"
+          },
+          {
+            "name": "kind",
+            "flag": "--kind",
+            "label": "Document kind: AUDIT, PRD, ARCHITECTURE, DEVELOPMENT_PLAN, PROJECT_TRACKER",
+            "type": "string"
+          },
+          {
+            "name": "append",
+            "flag": "--append",
+            "label": "Text to append at the end of the document",
+            "type": "string"
+          },
+          {
+            "name": "section",
+            "flag": "--section",
+            "label": "Section heading to replace (## <name>)",
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "flag": "--body",
+            "label": "Section body text",
+            "type": "string"
+          },
+          {
+            "name": "json",
+            "flag": "--json",
+            "label": "Output JSON",
+            "type": "boolean"
           }
         ]
       },
@@ -297,7 +445,12 @@
         "output": "json",
         "timeout_ms": 120000,
         "args": [
-          { "name": "snapshot", "flag": "--snapshot", "type": "boolean", "label": "Include compact saved snapshot" }
+          {
+            "name": "snapshot",
+            "flag": "--snapshot",
+            "type": "boolean",
+            "label": "Include compact saved snapshot"
+          }
         ]
       },
       {
@@ -326,8 +479,18 @@
         "effect": "read",
         "output": "json",
         "args": [
-          { "name": "epoch", "flag": "--epoch", "type": "string", "label": "Saved node observation epoch" },
-          { "name": "after", "flag": "--after", "type": "string", "label": "Last applied sequence" }
+          {
+            "name": "epoch",
+            "flag": "--epoch",
+            "type": "string",
+            "label": "Saved node observation epoch"
+          },
+          {
+            "name": "after",
+            "flag": "--after",
+            "type": "string",
+            "label": "Last applied sequence"
+          }
         ]
       },
       {

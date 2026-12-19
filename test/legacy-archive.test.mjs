@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { archiveMatches, legacyEvidence, planLegacyArchive, parseCutoff } from '../legacy-archive.mjs';
-import { initialState, portfolioReport } from '../coordinator.mjs';
+import { currentPortfolioReport, initialState, portfolioReport } from '../coordinator.mjs';
 
 const before = '2026-12-04T02:06:39Z';
 const old = { id: JSON.stringify(['/repo','OLD']), name: 'OLD', folder: '/repo/docs/projects/completed/OLD',
@@ -47,4 +47,30 @@ test('Git evidence fails closed for dirty, missing and recent sources', async ()
   assert.equal((await legacyEvidence(repo, old, cutoff, mock(before))).reason, 'not-before-cutoff');
   assert.equal((await legacyEvidence(repo, old, cutoff, mock(record.committedAt, ' M file'))).reason, 'source-dirty');
   assert.equal((await legacyEvidence(repo, old, cutoff, async () => { throw new Error('missing'); })).reason, 'git-evidence-unavailable');
+});
+
+test('explicit operator retirement preserves dirty evidence without retiring active or verified projects', async () => {
+  const projects = [old, { ...old, id: 'active', lane: 'in-progress' }, { ...old, id: 'verified', status: 'complete' }, { ...old, id: 'claimed', state: 'running' }];
+  const report = { repositories: [{ ...repo, projects }] };
+  const readEvidence = async () => ({ reason: 'source-dirty' });
+  const strict = await planLegacyArchive(report, { before, readEvidence });
+  assert.equal(strict.candidates.length, 0);
+  const retired = await planLegacyArchive(report, { before, readEvidence, retireUnverified: true });
+  assert.equal(retired.candidates.length, 1);
+  assert.equal(retired.candidates[0].retirement, 'operator-unverified');
+  assert.equal(retired.candidates[0].sourceEvidence.reason, 'source-dirty');
+  assert.deepEqual(retired.candidates[0].gaps, old.verificationGaps);
+  assert.equal(retired.candidates[0].documentDigest, old.documentDigest);
+  assert.equal(retired.candidates[0].commit, undefined);
+});
+
+test('default analysis projection excludes archive rows and their counts without changing full historical report', () => {
+  const full = portfolioReport([repo], { ...initialState(), legacyArchive: { [old.id]: record } });
+  const current = currentPortfolioReport(full);
+  assert.equal(current.totals.projects, 0);
+  assert.equal(current.totals.archived, 0);
+  assert.equal(current.repositories[0].projects.length, 0);
+  assert.equal(current.statusCounts.some(row => row.status === 'archived'), false);
+  assert.equal(full.repositories[0].projects[0].status, 'archived');
+  assert.equal(full.totals.archived, 1);
 });

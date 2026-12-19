@@ -76,3 +76,11 @@ Release-blocking private policy portability: implement generic ledger-backed hol
 
 
 Owner tests 62/62, existing hold readback successful. Synchronize the reviewed owner projection, verify Core package privacy gate, and verify the designated coordination node's hold before any future orchestration activation. No dispatch or publication.
+
+## Operator retirement plan
+
+Add a separate opt-in flag to the owner CLI and manifest; test dirty source handling, active/verified/claimed refusal, and unchanged strict archive default. Preview all eligible records, apply only the exact current digests, verify status counts, and retain existing archive receipts. Reconcile active docs against source and exact release receipts, never fabricate tests or deployment.
+
+## Single canonical active suite across the portfolio
+
+Operator 2026-12-18: one canonical five-document suite in each active repository; reconcile each requirement and task with owner source, tests and release evidence. Operator clarified Holdco and its parent management workspace are outside software Project Manager scope; preserve their independent management suites and exclude their registered workspaces from software discovery, planning, monitoring and execution. Do not consolidate or archive them. Preserve the UltraChat archived-product lifecycle. All other active repositories need current source-to-doc reconciliation, not additional project suites. No paid APIs or automatic orchestration.

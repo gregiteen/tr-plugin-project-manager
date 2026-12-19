@@ -13,6 +13,7 @@ import {
   isBlockedWorkspace,
   portfolioReport,
   setAutoAdvance,
+  setRepositoryAutoAdvance,
 } from '../coordinator.mjs';
 import { discoverPortfolio } from '../portfolio.mjs';
 import { collectRepoTelemetry } from '../telemetry.mjs';
@@ -139,6 +140,61 @@ test('coordinator enforces blocked workspaces, single-repo scope, auto-advance t
   };
   assert.equal(eligibleProjects(report, dedupState, id => id, { now }).length, 0);
 });
+
+test('repository-wide auto-advance: repo on enables its projects, repo off exempts them, project opt-out still wins', t => {
+  const root = tempDir(t);
+  const make = (repoName, projectNames) => {
+    const repo = path.join(root, repoName);
+    for (const projectName of projectNames) {
+      const folder = path.join(repo, `docs/projects/in-progress/${projectName}`);
+      fs.mkdirSync(folder, { recursive: true });
+      for (const [k, v] of Object.entries({
+        AUDIT: 'Audit', PRD: 'PRD\nDeploy: none', ARCHITECTURE: 'Arch',
+        DEVELOPMENT_PLAN: 'Plan', PROJECT_TRACKER: '- [ ] Work item',
+      })) fs.writeFileSync(path.join(folder, `${projectName}_${k}.md`), v);
+    }
+    return repo;
+  };
+  const alpha = make('alpha', ['ALPHA_A', 'ALPHA_B']);
+  const beta = make('beta', ['BETA_A']);
+  const repos = discoverPortfolio([
+    { name: 'alpha', path: alpha, enabled: true },
+    { name: 'beta', path: beta, enabled: true },
+  ]);
+  let saved = initialState();
+  const store = { read: () => structuredClone(saved), write: next => { saved = structuredClone(next); } };
+  const alphaRepo = repos.find(r => r.name === 'alpha');
+  const betaRepo = repos.find(r => r.name === 'beta');
+  const alphaProjectId = name => alphaRepo.projects.find(p => p.name === name).id;
+  const betaProjectId = betaRepo.projects.find(p => p.name === 'BETA_A').id;
+  const repoKey = repo => repositoryKeyFor(repo);
+
+  // Repo ON: every project in that repository advances; the other repository does not.
+  setRepositoryAutoAdvance(store, [repoKey(alphaRepo)], true);
+  let report = portfolioReport(repos, store.read());
+  assert.equal(report.repositories.find(r => r.name === 'alpha').projects.every(p => p.autoAdvance), true);
+  assert.equal(report.repositories.find(r => r.name === 'beta').projects.every(p => p.autoAdvance === false), true);
+  assert.deepEqual(eligibleProjects(report, store.read(), id => id, { requireAutoAdvance: true }).map(({ project }) => project.name).sort(), ['ALPHA_A', 'ALPHA_B']);
+
+  // Project opt-out under a repo left ON: that project is exempt, the sibling still advances.
+  setAutoAdvance(store, alphaProjectId('ALPHA_B'), false);
+  report = portfolioReport(repos, store.read());
+  assert.equal(report.repositories.find(r => r.name === 'alpha').projects.find(p => p.name === 'ALPHA_B').autoAdvance, false);
+  assert.equal(report.repositories.find(r => r.name === 'alpha').projects.find(p => p.name === 'ALPHA_A').autoAdvance, true);
+  assert.deepEqual(eligibleProjects(report, store.read(), id => id, { requireAutoAdvance: true }).map(({ project }) => project.name), ['ALPHA_A']);
+
+  // Repo OFF: every project without an explicit project setting is exempt; an explicit project ON still wins.
+  setRepositoryAutoAdvance(store, [repoKey(alphaRepo), repoKey(betaRepo)], false);
+  setAutoAdvance(store, betaProjectId, true);
+  report = portfolioReport(repos, store.read());
+  assert.equal(report.repositories.find(r => r.name === 'alpha').projects.find(p => p.name === 'ALPHA_A').autoAdvance, false);
+  assert.equal(report.repositories.find(r => r.name === 'beta').projects.find(p => p.name === 'BETA_A').autoAdvance, true);
+  assert.deepEqual(eligibleProjects(report, store.read(), id => id, { requireAutoAdvance: true }).map(({ project }) => project.name), ['BETA_A']);
+});
+
+function repositoryKeyFor(repo) {
+  return JSON.parse(repo.projects[0].id)[0];
+}
 
 test('collectRepoTelemetry reads version, dirty state, branch, commits, worktrees, and publish status', async t => {
   const root = tempDir(t);
