@@ -359,6 +359,11 @@ test('native objective submissions enter through Project Manager and resolve one
   assert.deepEqual(f.starts(), []);
 
   f.create('alpha', 'OTHER');
+  for (const invalid of ['0', '-1', '1.5', '9007199254740992']) {
+    const refused = await f.call(['run', '--objective', 'Ship the card', '--execute', '--once', '--max-tokens=' + invalid]);
+    assert.equal(refused.code, 1);
+    assert.match(refused.body.error, /positive integer/);
+  }
   const ambiguous = await f.call(['run', '--objective', 'Ship the card', '--execute', '--once']);
   assert.equal(ambiguous.code, 1);
   assert.match(ambiguous.body.error, /Narrow the scope with --repo or --project/);

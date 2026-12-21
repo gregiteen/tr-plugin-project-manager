@@ -72,3 +72,6 @@ Permit explicit --retire-unverified with --before and --apply to logically archi
 ## Software portfolio boundary
 
 Support explicitly excluded management workspaces through owner policy, not a hardcoded product name or repository deregistration. Exclude from current and historical Project Manager discovery, planning, execution and attention. Preserve management suites and records.
+
+## P5 · Bounded execution · 19 December 2026
+Allow explicit positive integer token allowances for individual objectives. Reject malformed or campaign-scoped budgets. Preserve disabled-state handling and closure checks.

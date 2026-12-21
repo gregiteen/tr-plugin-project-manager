@@ -413,6 +413,12 @@
             "type": "string"
           },
           {
+            "name": "maxTokens",
+            "flag": "--max-tokens",
+            "label": "Single objective token allowance including review",
+            "type": "number"
+          },
+          {
             "name": "execute",
             "flag": "--execute",
             "label": "Start real Metaharness work",

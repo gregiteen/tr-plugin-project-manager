@@ -82,3 +82,6 @@ Portfolio status reports 69 completed-lane records with missing verification. Th
 ## Management scope correction
 
 Holdco and parent management workspace contain independent management plans, not software projects. Previous portfolio discovery included them because all registered brains were scanned; operator explicitly excludes them. Preserve files and brain registration.
+
+## P5 · Bounded execution · 19 December 2026
+Audit Status: Complete for this local path. The start adapter sends every objective through planning and accepts no aggregate token bound. The full gate and review flags must remain intact.

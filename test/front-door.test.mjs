@@ -92,11 +92,14 @@ test('the objective front door submits one brief and only ever orchestrates or w
   };
 
   const first = await runPortfolio({ discover: data.discover, store, metaharness: client, singlePass: true,
-    objective: 'Ship the launch with verified gates' });
+    objective: 'Ship the launch with verified gates', maxTokens: 45000 });
+  await assert.rejects(runPortfolio({ objective: 'one', maxTokens: -1 }), /token allowance/);
   assert.deepEqual(calls.map(call => call.subcommand), ['orchestrate']);
   const [submission] = calls;
   assert.ok(submission.args.includes('--execute') && submission.args.includes('--background'), 'the brief is executed in the background');
   assert.ok(submission.args.includes('--manual'), 'an explicit operator objective is marked as manual');
+  assert.ok(submission.args.includes('--direct'));
+  assert.equal(submission.args[submission.args.indexOf('--max-tokens') + 1], '45000');
   const gate = submission.args.indexOf('--gate');
   assert.deepEqual(submission.args.slice(gate, gate + 4), ['--gate', '--tier', 'full', '--auto-review']);
   const brief = submission.args[0];
@@ -111,6 +114,7 @@ test('the objective front door submits one brief and only ever orchestrates or w
   assert.equal(store.saved().jobs.length, 1, 'one objective produces exactly one submission');
   assert.equal(store.saved().jobs[0].id, 'orchestration-1', 'the orchestration job ID is recorded');
   assert.equal(store.saved().jobs[0].objective, 'Ship the launch with verified gates');
+  assert.equal(store.saved().jobs[0].maxTokens, 45000);
   assert.equal(first.repositories[0].projects[0].job.id, 'orchestration-1');
 
   // A later pass reads the same recorded job ID and needs no new submission.

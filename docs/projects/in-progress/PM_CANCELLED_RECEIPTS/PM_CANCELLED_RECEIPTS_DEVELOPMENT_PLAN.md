@@ -84,3 +84,6 @@ Add a separate opt-in flag to the owner CLI and manifest; test dirty source hand
 ## Single canonical active suite across the portfolio
 
 Operator 2026-12-18: one canonical five-document suite in each active repository; reconcile each requirement and task with owner source, tests and release evidence. Operator clarified Holdco and its parent management workspace are outside software Project Manager scope; preserve their independent management suites and exclude their registered workspaces from software discovery, planning, monitoring and execution. Do not consolidate or archive them. Preserve the UltraChat archived-product lifecycle. All other active repositories need current source-to-doc reconciliation, not additional project suites. No paid APIs or automatic orchestration.
+
+## P5 · Bounded execution · 19 December 2026
+Exercise the real start argument builder, negative parsing and controller propagation. Run existing PM checks offline.

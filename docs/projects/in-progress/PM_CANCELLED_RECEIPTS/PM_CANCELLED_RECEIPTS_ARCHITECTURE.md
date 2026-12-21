@@ -72,3 +72,6 @@ Reuse the existing revision-bound SSSS archive ledger and matching predicate. Re
 ## Software scope policy
 
 Persist excluded workspace basenames in the existing version-checked Project Manager state. Filter registered checkouts before document discovery and reject explicit excluded checkout paths. Keep independent registry and documents untouched; no new orchestration.
+
+## P5 · Bounded execution · 19 December 2026
+Forward the bound through the controller to orchestrate. Select direct execution for one operator objective. Keep automatic campaign behavior unchanged.
