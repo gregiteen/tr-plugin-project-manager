@@ -1,6 +1,6 @@
 {
   "name": "tr-plugin-project-manager",
-  "version": "0.2.9",
+  "version": "0.2.10",
   "private": true,
   "type": "module",
   "files": [
@@ -25,5 +25,6 @@
   "devDependencies": {
     "total-recall-brain": "3.52.41"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "packageManager": "pnpm@12.29.0"
 }
