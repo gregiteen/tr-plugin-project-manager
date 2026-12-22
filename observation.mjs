@@ -1,6 +1,38 @@
+import { randomUUID } from 'node:crypto';
 import { attachPortfolioTelemetry } from './telemetry.mjs';
 import { advanceFeed } from './change-feed.mjs';
 import { isExcludedWorkspace } from './coordinator.mjs';
+
+// Deterministically recover recoverable derived fields of a persisted observation
+// snapshot (corrupted feed, sequence, lastChanges) while preserving rows and
+// unmerged/conflicted Git telemetry untouched.
+export function recoverObservationState(snapshot, { makeEpoch = randomUUID } = {}) {
+  if (!snapshot || typeof snapshot !== 'object' || snapshot.schemaVersion !== 1 ||
+      typeof snapshot.node !== 'string' || !snapshot.node || !Array.isArray(snapshot.rows)) {
+    return { recovered: false, recoverable: false, reason: 'unrecoverable-snapshot', actions: [], snapshot };
+  }
+  const next = { ...snapshot };
+  const actions = [];
+  const feed = snapshot.feed;
+  const feedValid = feed && typeof feed === 'object' &&
+    typeof feed.epoch === 'string' && feed.epoch.length > 0 &&
+    Number.isSafeInteger(feed.sequence) && feed.sequence >= 0 &&
+    Number.isSafeInteger(feed.floor) && feed.floor >= 0 && feed.floor <= feed.sequence &&
+    Array.isArray(feed.batches);
+  if (!feedValid) {
+    next.feed = { epoch: makeEpoch(), sequence: 0, floor: 0, batches: [] };
+    actions.push('rebuilt-change-feed');
+  }
+  if (!Number.isSafeInteger(next.sequence) || next.sequence < 0) {
+    next.sequence = 0;
+    actions.push('reset-sequence');
+  }
+  if (!Array.isArray(next.lastChanges)) {
+    next.lastChanges = [];
+    actions.push('reset-last-changes');
+  }
+  return { recovered: actions.length > 0, recoverable: true, actions, snapshot: next };
+}
 
 // Filter historical observation projections without altering the authoritative ledger or cursor.
 export function softwareObservation(snapshot, state) {

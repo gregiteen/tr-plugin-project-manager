@@ -390,6 +390,49 @@ export function setRepositoryAutoAdvance(store, repositoryKeys, enabled, isAlive
   });
 }
 
+// Deterministically recover recoverable derived portfolio state (dead-PID owner lock,
+// duplicate blockers, missing derived containers) while preserving holds, exclusions,
+// autoAdvance settings, archives, campaigns, and active job claims.
+export function recoverPortfolioState(store, { isAlive = alive } = {}) {
+  for (;;) {
+    const state = store.read(initialState());
+    if (state.owner && isAlive(state.owner.pid)) return { recovered: false, busy: true, actions: [], state };
+    // Validate policy arrays before writing so invalid holds/exclusions are never silently dropped.
+    isBlockedWorkspace('probe', state);
+    isExcludedWorkspace('probe', state);
+    const actions = [];
+    if (state.owner && !isAlive(state.owner.pid)) {
+      state.owner = null;
+      actions.push('cleared-stale-owner-lock');
+    }
+    if (!Array.isArray(state.jobs)) { state.jobs = []; actions.push('initialized-jobs'); }
+    if (!Array.isArray(state.blockers)) { state.blockers = []; actions.push('initialized-blockers'); }
+    if (!state.autoAdvance || typeof state.autoAdvance !== 'object' || Array.isArray(state.autoAdvance)) {
+      state.autoAdvance = {};
+      actions.push('initialized-auto-advance');
+    }
+    const seen = new Set();
+    const deduped = [];
+    for (const blocker of state.blockers) {
+      const k = `${blocker?.claimKey ?? blocker?.project ?? ''}\0${blocker?.revision ?? ''}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      deduped.push(blocker);
+    }
+    if (deduped.length !== state.blockers.length) {
+      state.blockers = deduped;
+      actions.push('deduplicated-blockers');
+    }
+    if (!actions.length) return { recovered: false, busy: false, actions, state };
+    try {
+      store.write(state);
+      return { recovered: true, busy: false, actions, state };
+    } catch (error) {
+      if (!error.message.includes('Plugin state version conflict')) throw error;
+    }
+  }
+}
+
 // A settled attempt whose closure is still open keeps being re-read, so a late
 // landing, deployment or documentation update is still visible to status.
 const pendingClosure = job => Boolean(job.settledAt && job.closure && !job.closure.terminal);

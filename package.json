@@ -1,6 +1,6 @@
 {
   "name": "tr-plugin-project-manager",
-  "version": "0.2.10",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "files": [
@@ -23,7 +23,7 @@
     "@gregiteen/ssss-cli": "0.18.0"
   },
   "devDependencies": {
-    "total-recall-brain": "3.52.41"
+    "total-recall-brain": "3.52.42"
   },
   "license": "MIT",
   "packageManager": "pnpm@12.29.0"

@@ -2,7 +2,7 @@
   "$schema": "https://github.com/gregiteen/total-recall/blob/main/metadata.plugin.schema.json",
   "id": "project-manager",
   "name": "Project Manager",
-  "version": "0.2.10",
+  "version": "0.3.0",
   "description": "The sanctioned front door for project work: resolve the owning project, track direct or orchestrated work in its five Project Manager documents and Action Log, and verify closure.",
   "license": "MIT",
   "auth": {
@@ -512,6 +512,138 @@
         "effect": "write",
         "output": "json",
         "terminal_only": true
+      },
+      {
+        "name": "session",
+        "description": "Manage cross-harness session presence (register, heartbeat, list, end) in SSSS state independently of Metaharness",
+        "effect": "write",
+        "output": "json",
+        "args": [
+          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
+          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
+          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
+          { "name": "id", "flag": "--id", "label": "Session ID", "type": "string" },
+          { "name": "harness", "flag": "--harness", "label": "Harness identifier (agy, codex, claude, cursor, terminal, meta-harness)", "type": "string" },
+          { "name": "node", "flag": "--node", "label": "Node hostname", "type": "string" },
+          { "name": "branch", "flag": "--branch", "label": "Git branch", "type": "string" },
+          { "name": "worktree", "flag": "--worktree", "label": "Git worktree path", "type": "string" },
+          { "name": "objective", "flag": "--objective", "label": "Short session objective", "type": "string" },
+          { "name": "scope", "flag": "--scope", "label": "Comma-separated declared paths or modules", "type": "string" },
+          { "name": "task", "flag": "--task", "label": "Tracker task ID", "type": "string" },
+          { "name": "status", "flag": "--status", "label": "Session status (active, idle, blocked, handing-off, ended)", "type": "string" },
+          { "name": "ttl", "flag": "--ttl", "label": "Freshness TTL in seconds", "type": "string" },
+          { "name": "blockers", "flag": "--blockers", "label": "Comma-separated blockers", "type": "string" },
+          { "name": "commits", "flag": "--commits", "label": "Comma-separated recent commit SHAs", "type": "string" },
+          { "name": "receipts", "flag": "--receipts", "label": "Comma-separated verification receipts", "type": "string" },
+          { "name": "reason", "flag": "--reason", "label": "Optional end reason", "type": "string" },
+          { "name": "turn", "flag": "--turn", "label": "Turn index for L3 excerpt", "type": "string" },
+          { "name": "source", "flag": "--source", "label": "Source file path for opt-in L3 redacted excerpt", "type": "string" },
+          { "name": "text", "flag": "--text", "label": "Inline text for opt-in L3 redacted excerpt", "type": "string" },
+          { "name": "actor", "flag": "--actor", "label": "Actor name for excerpt audit", "type": "string" },
+          { "name": "all", "flag": "--all", "label": "Include expired and ended sessions in list", "type": "boolean" }
+        ]
+      },
+      {
+        "name": "claim",
+        "description": "Manage expiring advisory and exclusive-guard work claims (create, renew, release, list, check) with collision detection",
+        "effect": "write",
+        "output": "json",
+        "args": [
+          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
+          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
+          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
+          { "name": "id", "flag": "--id", "label": "Claim ID", "type": "string" },
+          { "name": "session", "flag": "--session", "label": "Owning session ID", "type": "string" },
+          { "name": "harness", "flag": "--harness", "label": "Harness identifier", "type": "string" },
+          { "name": "node", "flag": "--node", "label": "Node hostname", "type": "string" },
+          { "name": "branch", "flag": "--branch", "label": "Git branch", "type": "string" },
+          { "name": "worktree", "flag": "--worktree", "label": "Git worktree path", "type": "string" },
+          { "name": "scopeKind", "flag": "--scope-kind", "label": "Claim scope kind (repo, branch, paths, task, release, migration)", "type": "string" },
+          { "name": "paths", "flag": "--paths", "label": "Comma-separated relative paths or globs", "type": "string" },
+          { "name": "task", "flag": "--task", "label": "Tracker task ID", "type": "string" },
+          { "name": "mode", "flag": "--mode", "label": "Claim mode (advisory or exclusive-guard)", "type": "string" },
+          { "name": "objective", "flag": "--objective", "label": "Short claim objective", "type": "string" },
+          { "name": "ttl", "flag": "--ttl", "label": "Expiry TTL in seconds", "type": "string" },
+          { "name": "confirm", "flag": "--confirm", "label": "Explicit confirmation to override an exclusive-guard collision", "type": "boolean" },
+          { "name": "all", "flag": "--all", "label": "Include expired and released claims in list", "type": "boolean" }
+        ]
+      },
+      {
+        "name": "msg",
+        "description": "Send, list, read, acknowledge, and resolve persistent typed cross-harness coordination messages",
+        "effect": "write",
+        "output": "json",
+        "args": [
+          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
+          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
+          { "name": "project", "flag": "--project", "label": "Project name", "type": "string" },
+          { "name": "id", "flag": "--id", "label": "Message ID", "type": "string" },
+          { "name": "toSession", "flag": "--to-session", "label": "Target session ID", "type": "string" },
+          { "name": "toRepo", "flag": "--to-repo", "label": "Target repository", "type": "string" },
+          { "name": "toProject", "flag": "--to-project", "label": "Target project", "type": "string" },
+          { "name": "toWorktree", "flag": "--to-worktree", "label": "Target worktree path", "type": "string" },
+          { "name": "toJob", "flag": "--to-job", "label": "Target MetaHarness job ID", "type": "string" },
+          { "name": "toOperator", "flag": "--to-operator", "label": "Address operator", "type": "boolean" },
+          { "name": "fromSession", "flag": "--from-session", "label": "Sender session ID", "type": "string" },
+          { "name": "harness", "flag": "--harness", "label": "Sender harness", "type": "string" },
+          { "name": "node", "flag": "--node", "label": "Sender node", "type": "string" },
+          { "name": "actor", "flag": "--actor", "label": "Actor name", "type": "string" },
+          { "name": "type", "flag": "--type", "label": "Message type (FYI, QUESTION, BLOCKED, INTENT, CONFLICT, HANDOFF, READY, REVIEW, BREAKING_CHANGE, RELEASED)", "type": "string" },
+          { "name": "urgency", "flag": "--urgency", "label": "Urgency (normal or high)", "type": "string" },
+          { "name": "thread", "flag": "--thread", "label": "Thread ID", "type": "string" },
+          { "name": "subject", "flag": "--subject", "label": "Message subject (<=160 chars)", "type": "string" },
+          { "name": "body", "flag": "--body", "label": "Message body (<=4 KiB)", "type": "string" },
+          { "name": "text", "flag": "--text", "label": "Steering message text for MetaHarness jobs", "type": "string" },
+          { "name": "mode", "flag": "--mode", "label": "MetaHarness steer mode (reply, goal, interrupt)", "type": "string" },
+          { "name": "steer", "flag": "--steer", "label": "MetaHarness steer mode alias (reply, goal, interrupt)", "type": "string" },
+          { "name": "localDelivery", "flag": "--local-delivery", "label": "Deliver MetaHarness steering on this node", "type": "boolean" },
+          { "name": "note", "flag": "--note", "label": "Optional acknowledgement or resolution note", "type": "string" },
+          { "name": "unread", "flag": "--unread", "label": "Filter to unread messages only", "type": "boolean" }
+        ]
+      },
+      {
+        "name": "activity",
+        "description": "Read or cursor-replay the append-only SSSS operational coordination activity log (list, changes)",
+        "effect": "read",
+        "output": "json",
+        "args": [
+          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
+          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" },
+          { "name": "session", "flag": "--session", "label": "Filter by session ID", "type": "string" },
+          { "name": "type", "flag": "--type", "label": "Filter by event type", "type": "string" },
+          { "name": "since", "flag": "--since", "label": "Filter events since ISO timestamp", "type": "string" },
+          { "name": "limit", "flag": "--limit", "label": "Maximum events to return", "type": "string" },
+          { "name": "epoch", "flag": "--epoch", "label": "Saved activity epoch", "type": "string" },
+          { "name": "after", "flag": "--after", "label": "Last applied activity sequence", "type": "string" }
+        ]
+      },
+      {
+        "name": "deps",
+        "description": "Manage cross-repository dependency edges and upstream-to-downstream impact notifications (list, add, remove, notify)",
+        "effect": "write",
+        "output": "json",
+        "args": [
+          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
+          { "name": "id", "flag": "--id", "label": "Dependency edge ID", "type": "string" },
+          { "name": "upstream", "flag": "--upstream", "label": "Upstream repository name", "type": "string" },
+          { "name": "downstream", "flag": "--downstream", "label": "Downstream repository name", "type": "string" },
+          { "name": "relation", "flag": "--relation", "label": "Edge relation (plugin-host, package, schema, service, docs)", "type": "string" },
+          { "name": "contracts", "flag": "--contracts", "label": "Comma-separated contract identifiers", "type": "string" },
+          { "name": "notifyOn", "flag": "--notify-on", "label": "Comma-separated event types (BREAKING_CHANGE, RELEASED)", "type": "string" },
+          { "name": "type", "flag": "--type", "label": "Notification event type (BREAKING_CHANGE or RELEASED)", "type": "string" },
+          { "name": "subject", "flag": "--subject", "label": "Impact notification subject", "type": "string" },
+          { "name": "body", "flag": "--body", "label": "Impact notification details", "type": "string" }
+        ]
+      },
+      {
+        "name": "board",
+        "description": "Versioned JSON/cursor Repository Activity Board snapshot for Home UI and VibeBrain Remote",
+        "effect": "read",
+        "output": "json",
+        "args": [
+          { "name": "repo", "flag": "--repo", "label": "Registered repository", "type": "string" },
+          { "name": "checkout", "flag": "--checkout", "label": "Local Git checkout", "type": "string" }
+        ]
       }
     ]
   },

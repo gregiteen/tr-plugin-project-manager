@@ -4,3 +4,5 @@ packageImportMethod: auto
 allowBuilds:
   "bcrypt": true
   "better-sqlite3": true
+minimumReleaseAgeExclude:
+  - total-recall-brain@3.52.42

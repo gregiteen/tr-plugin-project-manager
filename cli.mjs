@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -15,6 +16,12 @@ import { mutateTracker, mutateDoc } from './tracker-mutation.mjs';
 import { observePortfolio, softwareObservation } from './observation.mjs';
 import { observeFleet, softwareFleetObservation } from './fleet-observation.mjs';
 import { readChangeFeed } from './change-feed.mjs';
+import { initialSessionsState, registerSession, heartbeatSession, endSession, listSessions, summarizeRepoSessions } from './coordination-sessions.mjs';
+import { initialClaimsState, createClaim, renewClaim, releaseClaim, listClaims, checkClaims, summarizeRepoClaims, classifyWorktreeOwnership } from './coordination-claims.mjs';
+import { initialMessagesState, sendMessage, listMessages, readMessage, ackMessage, resolveMessage, steerMetaharnessJob } from './coordination-messages.mjs';
+import { recordActivity, listActivity, readActivityChanges } from './coordination-activity.mjs';
+import { initialDependenciesState, addDependency, removeDependency, listDependencies, notifyDependents } from './coordination-dependencies.mjs';
+import { buildSessionSummary, retrieveSessionExcerpt } from './coordination-context.mjs';
 
 const [{ globalBrainDirFor, readBrainToggles, readRegisteredProjects }, { PluginStateStore }] =
   await Promise.all([hostCore('brain-registry'), hostCore('plugin-state-store')]);
@@ -41,6 +48,95 @@ const commands = {
   'fleet-observation': { json: { type: 'boolean' } },
   reconcile: { json: { type: 'boolean' } },
   stop: { json: { type: 'boolean' } },
+  session: {
+    ...readScope,
+    id: { type: 'string' },
+    harness: { type: 'string' },
+    node: { type: 'string' },
+    branch: { type: 'string' },
+    worktree: { type: 'string' },
+    objective: { type: 'string' },
+    scope: { type: 'string' },
+    task: { type: 'string' },
+    status: { type: 'string' },
+    ttl: { type: 'string' },
+    blockers: { type: 'string' },
+    commits: { type: 'string' },
+    receipts: { type: 'string' },
+    reason: { type: 'string' },
+    turn: { type: 'string' },
+    source: { type: 'string' },
+    text: { type: 'string' },
+    actor: { type: 'string' },
+    all: { type: 'boolean' },
+  },
+  claim: {
+    ...readScope,
+    id: { type: 'string' },
+    session: { type: 'string' },
+    harness: { type: 'string' },
+    node: { type: 'string' },
+    branch: { type: 'string' },
+    worktree: { type: 'string' },
+    'scope-kind': { type: 'string' },
+    paths: { type: 'string' },
+    task: { type: 'string' },
+    mode: { type: 'string' },
+    objective: { type: 'string' },
+    ttl: { type: 'string' },
+    confirm: { type: 'boolean' },
+    all: { type: 'boolean' },
+  },
+  msg: {
+    ...readScope,
+    id: { type: 'string' },
+    'to-session': { type: 'string' },
+    'to-repo': { type: 'string' },
+    'to-project': { type: 'string' },
+    'to-worktree': { type: 'string' },
+    'to-job': { type: 'string' },
+    'to-operator': { type: 'boolean' },
+    'from-session': { type: 'string' },
+    harness: { type: 'string' },
+    node: { type: 'string' },
+    actor: { type: 'string' },
+    type: { type: 'string' },
+    urgency: { type: 'string' },
+    thread: { type: 'string' },
+    subject: { type: 'string' },
+    body: { type: 'string' },
+    text: { type: 'string' },
+    mode: { type: 'string' },
+    steer: { type: 'string' },
+    'local-delivery': { type: 'boolean' },
+    note: { type: 'string' },
+    unread: { type: 'boolean' },
+  },
+  activity: {
+    ...readScope,
+    session: { type: 'string' },
+    type: { type: 'string' },
+    since: { type: 'string' },
+    limit: { type: 'string' },
+    epoch: { type: 'string' },
+    after: { type: 'string' },
+  },
+  deps: {
+    ...readScope,
+    id: { type: 'string' },
+    upstream: { type: 'string' },
+    downstream: { type: 'string' },
+    relation: { type: 'string' },
+    contracts: { type: 'string' },
+    'notify-on': { type: 'string' },
+    type: { type: 'string' },
+    subject: { type: 'string' },
+    body: { type: 'string' },
+    harness: { type: 'string' },
+    node: { type: 'string' },
+    actor: { type: 'string' },
+  },
+  board: readScope,
 };
 
 function localCheckout(input) {
@@ -75,6 +171,7 @@ function outputReport(result, detailed) {
   if (detailed) return result;
   return { ...result, repositories: result.repositories.map(row => ({
     name: row.name, path: row.path, error: row.error, telemetry: row.telemetry ?? null,
+    ...(row.presence ? { presence: row.presence } : {}),
     projects: row.projects.map(({ name, lane, state, status, statusLabel, statusReason, reason, verificationGaps, autoAdvance, tasks, job, closure, archive }) =>
       ({ name, lane, state, status, statusLabel, statusReason, reason, verificationGaps, autoAdvance: Boolean(autoAdvance), tasks, job, closure, archive })),
   })) };
@@ -101,7 +198,7 @@ export async function run(argv = []) {
       return;
     }
     if (!Object.hasOwn(commands, subcommand)) throw new Error(`Unknown Project Manager command ${subcommand}`);
-    const { values } = parseArgs({ args, options: commands[subcommand] });
+    const { values, positionals } = parseArgs({ args, options: commands[subcommand], allowPositionals: ['session', 'claim', 'msg', 'activity', 'deps'].includes(subcommand) });
     const bound = values['max-tokens'];
     if (bound !== undefined && (!values.objective?.trim() || values.background || !/^[1-9]\d*$/.test(bound)
         || !Number.isSafeInteger(Number(bound)))) {
@@ -146,6 +243,466 @@ export async function run(argv = []) {
       if (isBlockedWorkspace(repo, store.read(initialState()))) throw new Error('Workspace is held by operator policy.');
     };
     if (['auto-advance', 'log', 'verify', 'run'].includes(subcommand) && selected.repo) assertNotHeld(selected.repo);
+    if (subcommand === 'session') {
+      const [action = 'list', positionalId] = positionals;
+      const sessionId = values.id ?? positionalId;
+      const sessionsStore = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'coordination-sessions'), 'project-manager');
+      const resolveSessionTarget = () => {
+        if (!selected.repo) return { checkoutPath: null, repositoryId: null, repoName: null };
+        const found = discover({ repo: selected.repo });
+        if (found.length === 1) {
+          const r = found[0];
+          const [idPart] = JSON.parse(identify(JSON.stringify([r.path, ''])));
+          const repositoryId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(idPart) ? idPart.toLowerCase() : null;
+          return { checkoutPath: r.path, repositoryId, repoName: r.name };
+        }
+        return { checkoutPath: checkout ?? null, repositoryId: null, repoName: selected.repo };
+      };
+      if (action === 'register') {
+        if (selected.repo) assertNotHeld(selected.repo);
+        const target = resolveSessionTarget();
+        if (target.checkoutPath) assertNotHeld(target.checkoutPath);
+        const out = registerSession(sessionsStore, {
+          sessionId,
+          harness: values.harness,
+          node: values.node || os.hostname(),
+          checkoutPath: target.checkoutPath,
+          repositoryId: target.repositoryId,
+          repoName: target.repoName,
+          branch: values.branch,
+          worktreePath: values.worktree,
+          projectName: values.project,
+          trackerTaskId: values.task,
+          objective: values.objective,
+          declaredScope: values.scope,
+          status: values.status,
+          ttlSeconds: values.ttl,
+          blockers: values.blockers,
+          recentCommits: values.commits,
+          verificationReceipts: values.receipts,
+        });
+        console.log(json ? JSON.stringify(out) : `Registered session ${out.session.sessionId} (${out.session.harness}@${out.session.node}) on ${out.session.repoName ?? out.session.checkoutPath}.`);
+        return;
+      }
+      if (action === 'heartbeat') {
+        if (selected.repo) assertNotHeld(selected.repo);
+        const out = heartbeatSession(sessionsStore, sessionId, {
+          branch: values.branch,
+          worktreePath: values.worktree,
+          projectName: values.project,
+          trackerTaskId: values.task,
+          objective: values.objective,
+          declaredScope: values.scope,
+          status: values.status,
+          ttlSeconds: values.ttl,
+          blockers: values.blockers,
+          recentCommits: values.commits,
+          verificationReceipts: values.receipts,
+        });
+        console.log(json ? JSON.stringify(out) : `Heartbeat recorded for ${out.session.sessionId} (${out.session.freshness}, status: ${out.session.status}).`);
+        return;
+      }
+      if (action === 'end') {
+        const out = endSession(sessionsStore, sessionId, { reason: values.reason });
+        const activityStore = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'coordination-activity'), 'project-manager');
+        recordActivity(activityStore, { type: 'session.ended', sessionId: out.session.sessionId, repoName: out.session.repoName, checkoutPath: out.session.checkoutPath, actor: out.session.harness, summary: `Ended session ${out.session.sessionId}` });
+        console.log(json ? JSON.stringify(out) : `Ended session ${out.session.sessionId}.`);
+        return;
+      }
+      if (action === 'summary') {
+        const baseDir = path.join(globalBrainDirFor(), 'config', 'project-manager');
+        const out = buildSessionSummary({
+          sessionId,
+          sessionsStore,
+          claimsStore: new PluginStateStore(path.join(baseDir, 'coordination-claims'), 'project-manager'),
+          messagesStore: new PluginStateStore(path.join(baseDir, 'coordination-messages'), 'project-manager'),
+          activityStore: new PluginStateStore(path.join(baseDir, 'coordination-activity'), 'project-manager'),
+        });
+        console.log(json ? JSON.stringify(out) : `Session ${out.session.sessionId} (${out.session.freshness}/${out.session.status}) · ${out.activeClaims.length} active claim(s) · ${out.recentMessages.length} message(s).`);
+        return;
+      }
+      if (action === 'excerpt') {
+        const activityStore = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'coordination-activity'), 'project-manager');
+        const rawText = values.text !== undefined
+          ? String(values.text)
+          : (values.source ? fs.readFileSync(path.resolve(values.source), 'utf8') : null);
+        const turn = values.turn !== undefined && /^\d+$/.test(values.turn) ? Number(values.turn) : null;
+        const out = retrieveSessionExcerpt({
+          sessionId,
+          turn,
+          rawText,
+          actor: String(values.actor || process.env.TR_ACTOR || 'agent').trim(),
+          activityStore,
+        });
+        console.log(json ? JSON.stringify(out) : `${out.notice}\n\n${out.excerpt}`);
+        return;
+      }
+      if (action === 'list') {
+        const target = selected.repo ? resolveSessionTarget() : { checkoutPath: null, repositoryId: null, repoName: null };
+        const out = listSessions(sessionsStore, {
+          repo: target.checkoutPath || target.repositoryId ? null : selected.repo,
+          checkoutPath: target.checkoutPath,
+          repositoryId: target.repositoryId,
+          harness: values.harness,
+          node: values.node,
+          projectName: values.project,
+          status: values.status,
+          all: Boolean(values.all),
+        });
+        if (json) console.log(JSON.stringify(out));
+        else if (!out.sessions.length) console.log('No matching sessions.');
+        else {
+          for (const s of out.sessions) {
+            console.log(`${s.sessionId} · ${s.harness}@${s.node} · ${s.repoName ?? s.checkoutPath ?? 'unknown'} · ${s.freshness}/${s.status}${s.objective ? ` · ${s.objective}` : ''}`);
+          }
+        }
+        return;
+      }
+      throw new Error(`Unknown session action ${action}; expected register, heartbeat, list, or end.`);
+    }
+    if (subcommand === 'claim') {
+      const [action = 'list', positionalId] = positionals;
+      const claimId = values.id ?? positionalId;
+      const claimsStore = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'coordination-claims'), 'project-manager');
+      const resolveClaimTarget = () => {
+        if (!selected.repo) return { checkoutPath: null, repositoryId: null, repoName: null };
+        const found = discover({ repo: selected.repo });
+        if (found.length === 1) {
+          const r = found[0];
+          const [idPart] = JSON.parse(identify(JSON.stringify([r.path, ''])));
+          const repositoryId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(idPart) ? idPart.toLowerCase() : null;
+          return { checkoutPath: r.path, repositoryId, repoName: r.name };
+        }
+        return { checkoutPath: checkout ?? null, repositoryId: null, repoName: selected.repo };
+      };
+      if (action === 'create') {
+        if (selected.repo) assertNotHeld(selected.repo);
+        const target = resolveClaimTarget();
+        if (target.checkoutPath) assertNotHeld(target.checkoutPath);
+        const out = createClaim(claimsStore, {
+          claimId,
+          sessionId: values.session,
+          harness: values.harness,
+          node: values.node || os.hostname(),
+          checkoutPath: target.checkoutPath,
+          repositoryId: target.repositoryId,
+          repoName: target.repoName,
+          branch: values.branch,
+          worktreePath: values.worktree,
+          scopeKind: values['scope-kind'],
+          paths: values.paths,
+          taskId: values.task,
+          mode: values.mode,
+          objective: values.objective,
+          ttlSeconds: values.ttl,
+          confirm: Boolean(values.confirm),
+        });
+        console.log(json ? JSON.stringify(out) : out.ok
+          ? `Claim ${out.claim.claimId} created (${out.claim.mode}, ${out.claim.scopeKind})${out.collisions.length ? ` · ${out.collisions.length} collision(s)` : ''}.`
+          : `Claim blocked: ${out.reason}`);
+        if (!out.ok) process.exitCode = 2;
+        return;
+      }
+      if (action === 'renew') {
+        if (selected.repo) assertNotHeld(selected.repo);
+        const out = renewClaim(claimsStore, claimId, { ttlSeconds: values.ttl });
+        console.log(json ? JSON.stringify(out) : `Claim ${out.claim.claimId} renewed until ${out.claim.expiresAt}.`);
+        return;
+      }
+      if (action === 'release') {
+        const out = releaseClaim(claimsStore, claimId);
+        console.log(json ? JSON.stringify(out) : `Claim ${out.claim.claimId} released.`);
+        return;
+      }
+      if (action === 'check') {
+        const target = selected.repo ? resolveClaimTarget() : { checkoutPath: null, repositoryId: null, repoName: null };
+        const out = checkClaims(claimsStore, {
+          sessionId: values.session,
+          checkoutPath: target.checkoutPath,
+          repositoryId: target.repositoryId,
+          repoName: target.repoName,
+          branch: values.branch,
+          worktreePath: values.worktree,
+          scopeKind: values['scope-kind'],
+          paths: values.paths,
+          taskId: values.task,
+        });
+        console.log(json ? JSON.stringify(out) : out.hasCollisions
+          ? `${out.collisions.length} overlapping active claim(s) found.`
+          : 'No overlapping active claims.');
+        return;
+      }
+      if (action === 'list') {
+        const target = selected.repo ? resolveClaimTarget() : { checkoutPath: null, repositoryId: null, repoName: null };
+        const out = listClaims(claimsStore, {
+          repo: target.checkoutPath || target.repositoryId ? null : selected.repo,
+          checkoutPath: target.checkoutPath,
+          repositoryId: target.repositoryId,
+          sessionId: values.session,
+          mode: values.mode,
+          all: Boolean(values.all),
+        });
+        if (json) console.log(JSON.stringify(out));
+        else if (!out.claims.length) console.log('No matching claims.');
+        else {
+          for (const c of out.claims) {
+            console.log(`${c.claimId} · ${c.mode}/${c.scopeKind} · ${c.repoName ?? c.checkoutPath ?? 'unknown'} · ${c.active ? 'active' : 'inactive'}${c.paths?.length ? ` · ${c.paths.join(',')}` : ''}`);
+          }
+        }
+        return;
+      }
+      throw new Error(`Unknown claim action ${action}; expected create, renew, release, list, or check.`);
+    }
+    if (subcommand === 'msg') {
+      const [action = 'list', positionalId] = positionals;
+      const messageId = values.id ?? positionalId;
+      const messagesStore = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'coordination-messages'), 'project-manager');
+      const resolveMsgRepo = repoInput => {
+        if (!repoInput) return { checkoutPath: null, repositoryId: null, repoName: null };
+        const found = discover({ repo: repoInput });
+        if (found.length === 1) {
+          const r = found[0];
+          const [idPart] = JSON.parse(identify(JSON.stringify([r.path, ''])));
+          const repositoryId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(idPart) ? idPart.toLowerCase() : null;
+          return { checkoutPath: r.path, repositoryId, repoName: r.name };
+        }
+        return { checkoutPath: checkout ?? null, repositoryId: null, repoName: repoInput };
+      };
+      const actor = String(values.actor || process.env.TR_ACTOR || values.harness || 'agent').trim();
+      const activityStore = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'coordination-activity'), 'project-manager');
+      if (action === 'steer') {
+        const jobId = values['to-job'] ?? messageId;
+        const out = await steerMetaharnessJob({
+          messagesStore,
+          activityStore,
+          jobId,
+          mode: values.mode ?? values.steer ?? 'reply',
+          subject: values.subject,
+          body: values.text ?? values.body ?? '',
+          type: values.type ?? 'INTENT',
+          urgency: values.urgency ?? 'high',
+          from: { sessionId: values['from-session'], harness: values.harness, node: values.node || os.hostname(), actor },
+          localDelivery: Boolean(values['local-delivery']),
+          cwd: checkout ?? process.cwd(),
+        });
+        console.log(json ? JSON.stringify(out) : out.delivered
+          ? `Steered MetaHarness job ${out.jobId} (${out.steerMode}) · message ${out.message.messageId} delivered.`
+          : `Saved message ${out.message.messageId} for MetaHarness job ${out.jobId}, but live delivery failed: ${out.deliveryError}`);
+        if (!out.delivered) process.exitCode = 2;
+        return;
+      }
+      if (action === 'send') {
+        if (values['to-job']) {
+          const out = await steerMetaharnessJob({
+            messagesStore,
+            activityStore,
+            jobId: values['to-job'],
+            mode: values.steer ?? values.mode ?? 'reply',
+            subject: values.subject,
+            body: values.body ?? values.text ?? '',
+            type: values.type ?? 'INTENT',
+            urgency: values.urgency ?? 'high',
+            from: { sessionId: values['from-session'], harness: values.harness, node: values.node || os.hostname(), actor },
+            localDelivery: Boolean(values['local-delivery']),
+            cwd: checkout ?? process.cwd(),
+          });
+          console.log(json ? JSON.stringify(out) : out.delivered
+            ? `Delivered ${out.steerMode} to MetaHarness job ${out.jobId} (message ${out.message.messageId}).`
+            : `Recorded message ${out.message.messageId} for MetaHarness job ${out.jobId} (delivery pending: ${out.deliveryError}).`);
+          if (!out.delivered) process.exitCode = 2;
+          return;
+        }
+        const repoRef = values['to-repo'] ?? selected.repo;
+        const targetRepo = resolveMsgRepo(repoRef);
+        const to = values['to-operator'] ? { kind: 'operator', target: 'operator' }
+          : values['to-session'] ? { kind: 'session', target: values['to-session'] }
+          : values['to-worktree'] ? { kind: 'worktree', target: values['to-worktree'] }
+          : values['to-project'] ? { kind: 'project', target: values['to-project'] }
+          : values['to-repo'] ? { kind: 'repo', target: targetRepo.repoName ?? values['to-repo'] }
+          : selected.repo ? { kind: 'repo', target: targetRepo.repoName ?? selected.repo }
+          : { kind: '', target: '' };
+        const out = sendMessage(messagesStore, {
+          messageId,
+          threadId: values.thread,
+          type: values.type,
+          urgency: values.urgency,
+          from: {
+            sessionId: values['from-session'],
+            harness: values.harness,
+            node: values.node || os.hostname(),
+            actor,
+          },
+          to,
+          repositoryId: targetRepo.repositoryId,
+          repoName: targetRepo.repoName,
+          checkoutPath: targetRepo.checkoutPath,
+          projectName: values['to-project'] ?? values.project,
+          subject: values.subject,
+          body: values.body,
+        });
+        recordActivity(activityStore, {
+          type: 'message.sent',
+          repositoryId: out.message.repositoryId,
+          repoName: out.message.repoName,
+          checkoutPath: out.message.checkoutPath,
+          sessionId: out.message.from.sessionId,
+          actor,
+          summary: `[${out.message.type}] ${out.message.subject}`,
+          meta: { messageId: out.message.messageId, to: out.message.to },
+        });
+        console.log(json ? JSON.stringify(out) : `Sent ${out.message.type} message ${out.message.messageId} to ${out.message.to.kind}:${out.message.to.target}.`);
+        return;
+      }
+      if (action === 'read') {
+        const out = readMessage(messagesStore, messageId, { actor });
+        console.log(json ? JSON.stringify(out) : `[${out.message.type}] ${out.message.subject}\n${out.message.body}`);
+        return;
+      }
+      if (action === 'ack') {
+        const out = ackMessage(messagesStore, messageId, { actor, note: values.note });
+        console.log(json ? JSON.stringify(out) : `Acknowledged message ${out.message.messageId}.`);
+        return;
+      }
+      if (action === 'resolve') {
+        const out = resolveMessage(messagesStore, messageId, { actor, note: values.note });
+        console.log(json ? JSON.stringify(out) : `Resolved message ${out.message.messageId}.`);
+        return;
+      }
+      if (action === 'list') {
+        const repoRef = values['to-repo'] ?? selected.repo;
+        const targetRepo = repoRef ? resolveMsgRepo(repoRef) : { checkoutPath: null, repositoryId: null, repoName: null };
+        const out = listMessages(messagesStore, {
+          toSession: values['to-session'],
+          toJob: values['to-job'],
+          toOperator: Boolean(values['to-operator']),
+          toProject: values['to-project'] ?? values.project,
+          checkoutPath: targetRepo.checkoutPath,
+          repositoryId: targetRepo.repositoryId,
+          repoName: targetRepo.repoName,
+          threadId: values.thread,
+          type: values.type,
+          urgency: values.urgency,
+          unread: Boolean(values.unread),
+        });
+        if (json) console.log(JSON.stringify(out));
+        else if (!out.messages.length) console.log('No matching messages.');
+        else {
+          for (const m of out.messages) {
+            console.log(`${m.messageId} · [${m.type}/${m.urgency}] ${m.state} · ${m.subject}`);
+          }
+        }
+        return;
+      }
+      throw new Error(`Unknown msg action ${action}; expected send, steer, list, read, ack, or resolve.`);
+    }
+    if (subcommand === 'activity') {
+      const [action = 'list'] = positionals;
+      const activityStore = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'coordination-activity'), 'project-manager');
+      if (action === 'changes') {
+        const after = values.after;
+        if (after !== undefined && !/^\d+$/.test(after)) throw new Error('--after must be a nonnegative integer.');
+        const out = readActivityChanges(activityStore, { epoch: values.epoch, after: after === undefined ? undefined : Number(after) });
+        console.log(JSON.stringify(out));
+        return;
+      }
+      if (action === 'list') {
+        const limit = values.limit !== undefined && /^\d+$/.test(values.limit) ? Number(values.limit) : 50;
+        const out = listActivity(activityStore, {
+          repo: selected.repo,
+          checkoutPath: checkout,
+          sessionId: values.session,
+          type: values.type,
+          since: values.since,
+          limit,
+        });
+        if (json) console.log(JSON.stringify(out));
+        else if (!out.events.length) console.log('No matching activity events.');
+        else for (const ev of out.events) console.log(`#${ev.sequence} ${ev.at} · ${ev.type} · ${ev.actor} · ${ev.summary}`);
+        return;
+      }
+      throw new Error(`Unknown activity action ${action}; expected list or changes.`);
+    }
+    if (subcommand === 'deps') {
+      const [action = 'list', positionalId] = positionals;
+      const baseDir = path.join(globalBrainDirFor(), 'config', 'project-manager');
+      const depsStore = new PluginStateStore(path.join(baseDir, 'coordination-dependencies'), 'project-manager');
+      const messagesStore = new PluginStateStore(path.join(baseDir, 'coordination-messages'), 'project-manager');
+      const activityStore = new PluginStateStore(path.join(baseDir, 'coordination-activity'), 'project-manager');
+      if (action === 'add') {
+        const out = addDependency(depsStore, {
+          upstream: values.upstream,
+          downstream: values.downstream,
+          relation: values.relation,
+          contracts: values.contracts,
+          notifyOn: values['notify-on'],
+        });
+        recordActivity(activityStore, { type: 'dependency.added', repoName: out.edge.upstream, actor: values.actor || 'agent', summary: `${out.edge.upstream} -> ${out.edge.downstream} (${out.edge.relation})` });
+        console.log(json ? JSON.stringify(out) : `Added dependency ${out.edge.upstream} -> ${out.edge.downstream} (${out.edge.edgeId}).`);
+        return;
+      }
+      if (action === 'remove') {
+        const out = removeDependency(depsStore, values.id ?? positionalId);
+        recordActivity(activityStore, { type: 'dependency.removed', repoName: out.removed.upstream, actor: values.actor || 'agent', summary: `Removed ${out.removed.upstream} -> ${out.removed.downstream}` });
+        console.log(json ? JSON.stringify(out) : `Removed dependency ${out.removed.edgeId}.`);
+        return;
+      }
+      if (action === 'notify') {
+        const repos = discover();
+        const out = notifyDependents({
+          depsStore,
+          messagesStore,
+          activityStore,
+          upstream: values.upstream ?? selected.repo,
+          type: values.type ?? 'BREAKING_CHANGE',
+          subject: values.subject,
+          body: values.body,
+          from: { harness: values.harness, node: values.node || os.hostname(), actor: values.actor || 'agent' },
+          repositories: repos,
+        });
+        console.log(json ? JSON.stringify(out) : `Notified ${out.notifiedCount} downstream repository(ies) of ${out.type} from ${out.upstream}.`);
+        return;
+      }
+      if (action === 'list') {
+        const repos = discover();
+        const out = listDependencies(depsStore, {
+          upstream: values.upstream,
+          downstream: values.downstream,
+          repo: selected.repo,
+          repositories: repos,
+        });
+        if (json) console.log(JSON.stringify(out));
+        else if (!out.edges.length) console.log('No dependency edges.');
+        else for (const e of out.edges) console.log(`${e.upstream} -> ${e.downstream} [${e.relation}, ${e.source}] (${e.edgeId})`);
+        return;
+      }
+      throw new Error(`Unknown deps action ${action}; expected list, add, remove, or notify.`);
+    }
+    if (subcommand === 'board') {
+      const baseDir = path.join(globalBrainDirFor(), 'config', 'project-manager');
+      const sessionsStore = new PluginStateStore(path.join(baseDir, 'coordination-sessions'), 'project-manager');
+      const claimsStore = new PluginStateStore(path.join(baseDir, 'coordination-claims'), 'project-manager');
+      const messagesStore = new PluginStateStore(path.join(baseDir, 'coordination-messages'), 'project-manager');
+      const depsStore = new PluginStateStore(path.join(baseDir, 'coordination-dependencies'), 'project-manager');
+      const activityStore = new PluginStateStore(path.join(baseDir, 'coordination-activity'), 'project-manager');
+      const sessions = listSessions(sessionsStore, { repo: selected.repo, checkoutPath: checkout });
+      const claims = listClaims(claimsStore, { repo: selected.repo, checkoutPath: checkout });
+      const messages = listMessages(messagesStore, { repoName: selected.repo, checkoutPath: checkout, unread: true });
+      const deps = listDependencies(depsStore, { repo: selected.repo });
+      const activity = listActivity(activityStore, { repo: selected.repo, checkoutPath: checkout, limit: 20 });
+      const out = {
+        ok: true,
+        schemaVersion: 1,
+        generatedAt: new Date().toISOString(),
+        sessions,
+        claims,
+        messages,
+        dependencies: deps,
+        activityCursor: { epoch: activity.epoch, after: activity.sequence },
+        recentActivity: activity.events,
+      };
+      console.log(json ? JSON.stringify(out) : `Board: ${sessions.counts.live} live session(s), ${claims.counts.active} active claim(s), ${messages.counts.unread} unread message(s), ${deps.count} dependency edge(s).`);
+      return;
+    }
     if (['observe', 'observation', 'changes', 'fleet-observe', 'fleet-observation'].includes(subcommand)) {
       const observation = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'observation'), 'project-manager');
       const fleet = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'fleet-observation'), 'project-manager');
@@ -442,6 +999,40 @@ export async function run(argv = []) {
       result = portfolioReport(discover(selected), state, { identify, execution: metaharnessClient().availability() });
       if (subcommand === 'status' && !values['no-telemetry']) {
         result = await attachPortfolioTelemetry(result);
+      }
+      if (subcommand === 'status') {
+        const sessionsState = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'coordination-sessions'), 'project-manager').read(initialSessionsState());
+        const claimsState = new PluginStateStore(path.join(globalBrainDirFor(), 'config', 'project-manager', 'coordination-claims'), 'project-manager').read(initialClaimsState());
+        result = {
+          ...result,
+          repositories: result.repositories.map(repo => {
+            const [idPart] = repo.path ? JSON.parse(identify(JSON.stringify([repo.path, '']))) : [''];
+            const repositoryId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(idPart) ? idPart.toLowerCase() : null;
+            const summary = summarizeRepoSessions(sessionsState, { checkoutPath: repo.path, repositoryId });
+            const claimSummary = summarizeRepoClaims(claimsState, { checkoutPath: repo.path, repositoryId });
+            const ownership = repo.telemetry?.isGit
+              ? classifyWorktreeOwnership({
+                  checkoutPath: repo.path,
+                  repositoryId,
+                  branch: repo.telemetry.branch,
+                  dirty: repo.telemetry.dirty,
+                  unmerged: repo.telemetry.unmerged,
+                }, { sessionsState, claimsState }).ownership
+              : null;
+            return {
+              ...repo,
+              presence: {
+                live: summary.live.length,
+                stale: summary.stale.length,
+                activeClaims: claimSummary.active.length,
+                exclusiveGuards: claimSummary.guards.length,
+                ...(ownership ? { ownership } : {}),
+                sessions: summary.sessions.slice(0, 8).map(({ sessionId, harness, node, branch, objective, status, freshness, lastActivityAt }) =>
+                  ({ sessionId, harness, node, branch, objective, status, freshness, lastActivityAt })),
+              },
+            };
+          }),
+        };
       }
       if (subcommand === 'plan' || subcommand === 'run') {
         result.next = eligibleProjects(result, state, identify)
